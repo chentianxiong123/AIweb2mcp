@@ -212,6 +212,8 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'archive.jobProgress': { zh: '{platform} · 共 {total} · 完成 {done} · 跳过 {skipped} · 失败 {failed}', en: '{platform} · total {total} · done {done} · skipped {skipped} · failed {failed}' },
 
   'archive.partial': { zh: ' · 部分', en: ' · partial' },
+  'archive.thinking': { zh: '思考段', en: 'thinking' },
+  'archive.sources': { zh: '来源', en: 'sources' },
 
   // PlatformDialog
   'plat.loggedInBadge': { zh: '已登录', en: 'Logged in' },

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Archive, Download, Play, RefreshCw } from 'lucide-react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Archive, Download, Play, RefreshCw, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +24,7 @@ export default function ArchivePanel({ gate, refresh }: Props) {
   const [records, setRecords] = useState<ArchiveRecord[]>([])
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [expanded, setExpanded] = useState<string>('')
 
   const load = useCallback(async () => {
     try {
@@ -166,22 +167,84 @@ export default function ArchivePanel({ gate, refresh }: Props) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {records.map((r) => (
-                    <TableRow key={`${r.platform}-${r.session_id}`}>
-                      <TableCell className="max-w-[280px] truncate" title={r.title}>{r.title || '—'}</TableCell>
-                      <TableCell>{r.platform}</TableCell>
-                      <TableCell>{r.extraction?.message_count ?? r.messages?.length ?? 0}</TableCell>
-                      <TableCell>{r.extraction?.source_count ?? 0}</TableCell>
-                      <TableCell>{r.messages?.reduce((a, m) => a + (m.thinking?.length || 0), 0) ?? 0}</TableCell>
-                      <TableCell>
-                        {r.messages?.reduce((a, m) => a + (m.content?.length || 0), 0) ?? 0}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {r.extraction?.source || '—'}
-                        {r.extraction?.complete === false ? t('archive.partial') : ''}
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                  {records.map((r) => {
+                    const key = `${r.platform}-${r.session_id}`;
+                    const isOpen = expanded === key;
+                    const msgs = r.messages || [];
+                    const totalSrc = msgs.reduce((a, m) => a + (m.sources?.length || 0), 0);
+                    return (
+                      <Fragment key={key}>
+                        <TableRow className="cursor-pointer" onClick={() => setExpanded(isOpen ? '' : key)}>
+                          <TableCell className="max-w-[200px] truncate" title={r.title}>
+                            <span className="inline-flex items-center gap-1">
+                              <ChevronRight className={`h-3 w-3 shrink-0 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                              {r.title || '—'}
+                            </span>
+                          </TableCell>
+                          <TableCell>{r.platform}</TableCell>
+                          <TableCell>{r.extraction?.message_count ?? msgs.length}</TableCell>
+                          <TableCell>{(totalSrc || r.extraction?.source_count) || 0}</TableCell>
+                          <TableCell>{msgs.reduce((a, m) => a + (m.thinking?.length || 0), 0)}</TableCell>
+                          <TableCell>{msgs.reduce((a, m) => a + (m.content?.length || 0), 0)}</TableCell>
+                          <TableCell className="text-xs text-muted-foreground">
+                            {r.extraction?.source || '—'}
+                            {r.extraction?.complete === false ? t('archive.partial') : ''}
+                          </TableCell>
+                        </TableRow>
+                        {isOpen && (
+                          <TableRow className="bg-muted/30">
+                            <TableCell colSpan={7} className="p-3">
+                              <div className="space-y-3">
+                                {msgs.map((m, i) => {
+                                  const srcs = m.sources || [];
+                                  const think = m.thinking || [];
+                                  return (
+                                    <div key={i} className="text-xs">
+                                      <div className="flex items-center gap-2 mb-1">
+                                        <Badge variant={m.role === 'user' ? 'secondary' : 'default'} className="text-[10px] px-1.5 py-0">
+                                          {m.role}
+                                        </Badge>
+                                        <span className="text-muted-foreground line-clamp-1">{(m.content || '').slice(0, 80)}</span>
+                                      </div>
+                                      {think.length > 0 && (
+                                        <div className="ml-3 text-muted-foreground">
+                                          🧠 {think.length} thinking segments
+                                        </div>
+                                      )}
+                                      {srcs.length > 0 && (
+                                        <div className="ml-3 mt-1 space-y-0.5">
+                                          {srcs.map((s, j) => (
+                                            <div key={j} className="flex items-center gap-1">
+                                              <span className="text-amber-400">📎</span>
+                                              {s.title ? (
+                                                s.url ? (
+                                                  <a href={s.url} target="_blank" rel="noopener noreferrer"
+                                                     className="text-blue-400 hover:underline truncate max-w-[300px]">
+                                                    {s.title}
+                                                  </a>
+                                                ) : (
+                                                  <span className="truncate max-w-[300px]">{s.title}</span>
+                                                )
+                                              ) : (
+                                                <span className="text-muted-foreground truncate max-w-[300px]">
+                                                  {s.url || s.snippet || s.title || 'source'}
+                                                </span>
+                                              )}
+                                              {s.date && <span className="text-muted-foreground">· {s.date}</span>}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
