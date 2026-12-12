@@ -9,8 +9,8 @@
 ```
 通用层（平台无关，复用）
 ├─ scheduler.py    per-platform 锁 + 冷却（platform 参数）
-├─ sessions.py     会话池（token → 上游会话，含绑定的平台/模式）
-├─ tasks.py        用量日志（record_call/log_task/usage_stats，platform 参数）
+├─ sessions.py     会话池（token → 上游会话，含绑定的平台/模式/选型快照）
+├─ tasks.py        任务日志（log_task：运维事实，不记 token；用量在归档时算）
 ├─ mcp.py          aiweb2mcp_handshake/webchat/list_web_llms（配置驱动，非硬编码）
 └─ drivers.py      get_driver(platform) 注册表
 
@@ -30,22 +30,23 @@
    register("doubao", DoubaoDriver)
    ```
 
-3. **加配置**：在 `tutor_platforms_data.json` 加条目（URL / 登录 / 模型 / 思考区 / 来源区），
+3. **加配置**：在 `tutor_platforms_data.json` 加条目（URL / 登录 / 模型 / 选型维度 / 思考区），
    然后在管理台启用 + 登录。
 
 之后下游握手时就能选它（`list_web_llms` 会列出来），`webchat` 自动生效。
 
-## 用量日志口径（所有供应商统一）
+## 任务日志口径（运维事实，不记 token）
 
-每次调用记一条（`data/tasks.json`，落盘重启不丢，保留 10000 条）：
+每次调用记一条（`data/tasks.json`，保留 10000 条，落盘重启不丢）：
 
 ```
-ts / platform / status / tokens_in / tokens_out / cached_tokens / duration_ms / consumer / model
+task_id / platform / status / ts / duration_ms / consumer / client_name / model / error / url
 ```
 
-- `cached_tokens` = 该会话已累积的历史 token（前缀缓存命中，**上游**做的，我们只记）
-- `tokens_in` = cached + 本轮新问题（每轮真实处理量）
-- `tokens_out` = 本轮答案
-- 我方同问命中（scheduler 缓存）：账照记，但 `history` 不推进（上游会话确实没变长）
+- 这是**任务日志**（排障用）：谁调的（consumer/自报名 client_name）、用的哪个模式、
+  成败、耗时、失败证据（error + url）。
+- **不记 token**：用量统计已迁到归档（`core/archive.py`，归档落盘时估算，
+  口径见 `docs/token-accounting.md`）。运行时零记账。
 
-总账 `data/usage.json`：`message_count / tokens_in / tokens_out / cached_tokens / cache_hit_rate / by_platform / history`。
+总账 `data/usage.json`（归档时累加）：
+`message_count / tokens_in / tokens_out / by_platform.{platform}`。

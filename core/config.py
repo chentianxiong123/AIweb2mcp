@@ -77,12 +77,10 @@ class Provider:
     thinking_selector: str = ""
     thinking_toggle_selector: str = ""
     thinking_body_selector: str = ""
-    # 引用来源：条目选择器 + 每条的子字段（domain/title/snippet/date）
-    sources_item_selector: str = ""
-    source_fields: dict = field(default_factory=dict)
-    # 展开来源的触发器（如 DeepSeek 答案下方的「N 个网页」chip）。
-    # 填了且来源条目抓不到时，先点它再抓。
-    sources_trigger_selector: str = ""
+    # 旧死字段清理注记（2026-12）：sources_item_selector / source_fields /
+    # sources_trigger_selector 曾在此声明但无代码读取（死字段），已删。
+    # 来源现在走归档 API 路线（MetasoAdapter._source 从 references 取）；
+    # 数据文件里残留的同名字段会被 from_json 跳过（hasattr 为 False，不写入 Provider）。
 
     @classmethod
     def from_json(cls, key: str, data: dict) -> "Provider":
