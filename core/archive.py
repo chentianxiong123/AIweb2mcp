@@ -270,6 +270,7 @@ class SenseTimeAdapter(BaseAdapter):
     chat_url = "https://chat.sensetime.com/"
     _HIST_ITEM = '[class*="chat-history-item"]'
     _MD = '[class*="MarkdownText"]'
+    _THINK = '[class*="Thinking_body" i]'   # 深度思考正文容器（实测 2026-12-10）
     _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
 
     def __init__(self, platform: str | None = None, chat_url: str | None = None):
@@ -341,6 +342,12 @@ class SenseTimeAdapter(BaseAdapter):
             await asyncio.sleep(0.5)
 
     async def _read_messages(self, page) -> list[dict]:
+        """读消息区：user（PopUser_question-text）/ assistant（content_msg-container，
+        有 MarkdownText）+ 深度思考正文（Thinking_body，与同容器内 MarkdownText 配对）。
+
+        thinking 形状与秘塔 API 归档一致（list of {type, text}），
+        record_usage 对两种平台统一处理。
+        """
         raw = await page.evaluate(r"""() => {
           const out = [];
           // user 消息：PopUser_question-text
@@ -353,7 +360,21 @@ class SenseTimeAdapter(BaseAdapter):
             const isMd = !!c.querySelector('[class*="MarkdownText"]');
             if (!isMd) return;
             const text = ((c.innerText || '') + '').trim();
-            if (text) out.push({role: 'assistant', text: text.slice(0, 8000)});
+            // 思考区可能挂在消息容器内（默认渲染），也可能挂在同级的 Thinking_container 里
+            // （商汤把思考折叠块放在正文旁），两个位置都查
+            const thinkIn = c.querySelector('[class*="Thinking_body"]');
+            let thinkText = thinkIn ? ((thinkIn.innerText || '').trim().slice(0, 8000)) : '';
+            if (!thinkText) {
+              let sib = c.parentElement;
+              for (let d = 0; d < 3 && sib; d++) {
+                const tc = sib.querySelector('[class*="Thinking_container"] [class*="Thinking_body"]');
+                if (tc) { thinkText = (tc.innerText || '').trim().slice(0, 8000); break; }
+                sib = sib.parentElement;
+              }
+            }
+            if (text || thinkText) {
+              out.push({role: 'assistant', text: text, think: thinkText});
+            }
           });
           return out;
         }""")
@@ -361,8 +382,9 @@ class SenseTimeAdapter(BaseAdapter):
         for m in raw:
             role, text = m.get("role"), m.get("text") or ""
             if role == "assistant":
+                thinking = ({"type": "deep", "text": m.get("think") or ""},) if m.get("think") else []
                 msgs.append({"role": "assistant", "content": text,
-                             "thinking": [""], "sources": [], "ts": None})
+                             "thinking": thinking, "sources": [], "ts": None})
             elif text:
                 msgs.append({"role": "user", "content": text, "ts": None})
         return msgs

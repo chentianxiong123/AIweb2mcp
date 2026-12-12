@@ -308,6 +308,9 @@
     ],
     "selector": "[class*='chatTypeSelector' i]:has-text('联网')"
    }
-  }
+  },
+  "thinking_selector": "[class*=\"Thinking_body\" i]",
+  "thinking_toggle_selector": "[class*=\"Thinking_button\" i]",
+  "thinking_body_selector": "[class*=\"Thinking_body\" i]"
  }
 }
