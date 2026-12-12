@@ -77,6 +77,9 @@ class Provider:
     thinking_selector: str = ""
     thinking_toggle_selector: str = ""
     thinking_body_selector: str = ""
+    # 联网搜索来源（可展开）：搜索提示条（点击展开）+ 展开后的内容容器
+    websearch_bar_selector: str = ""
+    websearch_content_selector: str = ""
     # 旧死字段清理注记（2026-12）：sources_item_selector / source_fields /
     # sources_trigger_selector 曾在此声明但无代码读取（死字段），已删。
     # 来源现在走归档 API 路线（MetasoAdapter._source 从 references 取）；

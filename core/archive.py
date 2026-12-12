@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from core.config import DATA_DIR, get_provider
+from core.config import DATA_DIR, get_provider, Provider
 from core.task_gate import gate
 
 ARCHIVE_DIR = DATA_DIR / "archive"
@@ -206,7 +206,7 @@ class MetasoAdapter(BaseAdapter):
             content = m.get("content") or {}
             if role == "USER":
                 msgs.append({"role": "user", "content": content.get("text") or "",
-                             "ts": m.get("createTime")})
+                             "sources": [], "ts": m.get("createTime")})
                 continue
             # ASSISTANT：thinking 流 + 最终答案
             thinking: list[dict] = []
@@ -276,6 +276,16 @@ class SenseTimeAdapter(BaseAdapter):
     def __init__(self, platform: str | None = None, chat_url: str | None = None):
         super().__init__(platform, chat_url)
         self._seen: set[str] = set()
+        from core.config import get_provider
+        self._prov = get_provider(self.platform or "sensetime")
+
+    @property
+    def p(self) -> Provider:
+        """平台配置（Provider）：websearch/thinking 选择器都从这里读。
+
+        懒加载（__init__ 时 get_provider），避免 adapter 单例构造早于 config 就绪。
+        """
+        return self._prov
 
     async def _ensure_side_open(self, page) -> None:
         for _ in range(2):
@@ -341,19 +351,45 @@ class SenseTimeAdapter(BaseAdapter):
                 return
             await asyncio.sleep(0.5)
 
+    async def _read_websearch(self, page) -> list[str]:
+        """读当前页已展开的联网搜索来源（websearch 条点开后的 chatContentWebSearch）。
+
+        格式：「找到了 N 篇资料作为参考」+ 若干「标题\n来源\n角标」块。
+        返回原始文本列表（每块 = 一个展开容器），配对由 _read_messages 做。
+        没展开/没搜索 → 空列表（不静默造数据）。
+        """
+        sel = self.p.websearch_content_selector or ""
+        if not sel:
+            return []
+        raw = await page.evaluate(
+            "(sel) => { const out = [];"
+            " document.querySelectorAll(sel).forEach(function(e) {"
+            "  if (e.offsetParent) { const t = (e.innerText||'').trim(); if (t) out.push(t.slice(0, 4000)); }"
+            " }); return out; }", sel)
+        return raw
+
     async def _read_messages(self, page) -> list[dict]:
         """读消息区：user（PopUser_question-text）/ assistant（content_msg-container，
-        有 MarkdownText）+ 深度思考正文（Thinking_body，与同容器内 MarkdownText 配对）。
+        有 MarkdownText）+ 深度思考正文（Thinking_body，与同容器内 MarkdownText 配对）
+        + 联网搜索来源（websearch 条，可展开读取；展开态才读得到）。
 
         thinking 形状与秘塔 API 归档一致（list of {type, text}），
         record_usage 对两种平台统一处理。
         """
         raw = await page.evaluate(r"""() => {
           const out = [];
-          // user 消息：PopUser_question-text
+          // user 消息：PopUser_question-text（同轮次挂上它后面的搜索提示条「找到了 N 篇」）
           document.querySelectorAll('[class*="PopUser_question-text"]').forEach((c) => {
             const text = ((c.innerText || '') + '').trim();
-            if (text) out.push({role: 'user', text: text.slice(0, 8000)});
+            if (!text) return;
+            let bar = '';
+            let sib = c.parentElement;
+            for (let d = 0; d < 6 && sib; d++) {
+              const w = sib.querySelector('[class*="chatContentWebSearch"]');
+              if (w && w.offsetParent) { bar = (w.innerText || '').trim().slice(0, 4000); break; }
+              sib = sib.parentElement;
+            }
+            out.push({role: 'user', text: text.slice(0, 8000), bar: bar});
           });
           // assistant 消息：content_msg-container（有 MarkdownText）
           document.querySelectorAll('[class*="content_msg-container"]').forEach((c) => {
@@ -379,15 +415,49 @@ class SenseTimeAdapter(BaseAdapter):
           return out;
         }""")
         msgs: list[dict] = []
+        # 来源配对：user 消息收集时已同轮次抓到它自己的搜索提示条文本（bar，
+        # 展开态含全部来源行）；没展开/没搜索 → 空。再兜底读页面上已展开的容器。
+        expanded_blocks = await self._read_websearch(page)
         for m in raw:
             role, text = m.get("role"), m.get("text") or ""
             if role == "assistant":
-                thinking = ({"type": "deep", "text": m.get("think") or ""},) if m.get("think") else []
+                thinking = [{"type": "deep", "text": m.get("think")}] if m.get("think") else []
                 msgs.append({"role": "assistant", "content": text,
                              "thinking": thinking, "sources": [], "ts": None})
             elif text:
-                msgs.append({"role": "user", "content": text, "ts": None})
+                msgs.append({"role": "user", "content": text,
+                             "sources": self._parse_sources(m.get("bar") or "", expanded_blocks),
+                             "ts": None})
         return msgs
+
+    def _parse_sources(self, bar_text: str, expanded_blocks: list[str]) -> list[dict]:
+        """把「找到了 N 篇资料…\n标题\n来源\n角标」拆成来源列表。
+
+        bar_text = 该 user 消息同轮次抓到的已展开搜索面板全文（chatContentWebSearch）；
+        expanded_blocks = 页面上已展开的搜索容器（兜底）。都没内容 → []。
+        """
+        text = bar_text or (expanded_blocks[-1] if expanded_blocks else "")
+        if not text:
+            return []
+        lines = [l for l in text.split("\n") if l.strip()]
+        sources: list[dict] = []
+        i = 0
+        if lines and lines[0].startswith("找到了"):
+            i = 1
+        while i < len(lines):
+            title = lines[i].strip()
+            if not title or title.isdigit():
+                i += 1
+                continue
+            src = ""
+            if i + 1 < len(lines) and lines[i + 1].strip() and not lines[i + 1].strip().isdigit():
+                src = lines[i + 1].strip()
+                i += 2
+            else:
+                i += 1
+            sources.append({"title": title[:300], "source": src[:200],
+                            "url": "", "snippet": "", "date": ""})
+        return sources
 
     async def list_sessions(self, page) -> list[dict]:
         """扫侧边栏虚拟滚动，收集去重后的会话（{id, title, created_at}）。"""
@@ -438,6 +508,21 @@ class SenseTimeAdapter(BaseAdapter):
         self._seen = seen | self._seen
         return sessions
 
+    async def _expand_all_websearch(self, page) -> None:
+        """点开当前页所有未展开的搜索提示条（toggle）：展开后来源面板才在 DOM 里。
+
+        已展开的不重复点（再点 = 收起）。点完等渲染。
+        """
+        sel = self.p.websearch_bar_selector or ""
+        if not sel:
+            return
+        n = await page.evaluate(
+            "(sel) => { const els = [...document.querySelectorAll(sel)].filter(function(e) { return e.offsetParent; });"
+            " const bars = els.filter(function(e) { return !e.parentElement.querySelector('[class*=\"chatContentWebSearch\" i]'); });"
+            " bars.slice(0, 20).forEach(function(e) { e.click(); }); return bars.length; }", sel)
+        if n:
+            await page.wait_for_timeout(2500)
+
     async def fetch_session(self, page, sid: str) -> dict:
         """按 sid（title 哈希）定位会话并读 DOM。"""
         await self._ensure_side_open(page)
@@ -453,6 +538,9 @@ class SenseTimeAdapter(BaseAdapter):
         if idx is None:
             raise RuntimeError(f"商汤会话 {sid[:12]} 未在侧边栏找到")
         await self._open_session_by_index(page, idx)
+        # 点开未展开的搜索提示条（来源面板才进 DOM；展开后不收起——
+        # 收起会让来源从 DOM 消失，读不到）
+        await self._expand_all_websearch(page)
         msgs = await self._read_messages(page)
         if not msgs:
             raise RuntimeError(f"商汤会话 {sid[:12]} 无消息（DOM）")
@@ -463,7 +551,7 @@ class SenseTimeAdapter(BaseAdapter):
             "messages": msgs,
             "extraction": {"source": "dom", "strategy": "sidebar_click_intercept",
                            "complete": len(msgs) > 0, "message_count": len(msgs),
-                           "source_count": 0},
+                           "source_count": sum(len(m.get("sources") or []) for m in msgs if m.get("role") == "user")},
             "capture_errors": [],
         }
 
