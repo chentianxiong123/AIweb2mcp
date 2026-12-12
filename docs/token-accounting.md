@@ -69,7 +69,8 @@ append_record(platform, record)      # 归档落盘（每个会话一个 JSON）
 ```
 
 - 写 `usage.json` 失败**不抛**（统计不该毁掉已抓到的归档数据），记 `errors.jsonl`。
-- 商汤 DOM 归档的 assistant 消息 `thinking: [""]`（占位空串），估算时 0 token，不影响账。
+- thinking 字段兼容两种形状：秘塔 dict（`{type, text, ...}`）/ 商汤 DOM 占位空串（`[""]`），
+  不是 dict 就按裸文本估（空串 = 0 token，不影响账）。
 
 ## 与「答案引用来源」的边界
 

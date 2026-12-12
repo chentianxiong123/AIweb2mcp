@@ -556,8 +556,11 @@ def record_usage(platform: str, record: dict) -> None:
                 tokens_in += estimate_tokens(content)
             else:
                 tokens_out += estimate_tokens(content)
+                # thinking stage：秘塔是 {type, text, ...} dict；商汤 DOM 路线是
+                # [""] 占位空串（str）——兼容两种形状，不是 dict 就当裸文本估。
                 for st in m.get("thinking") or []:
-                    tokens_out += estimate_tokens(st.get("text") or "")
+                    txt = st.get("text") if isinstance(st, dict) else str(st or "")
+                    tokens_out += estimate_tokens(txt)
         if not msgs:
             return
         with _USAGE_LOCK:
