@@ -26,9 +26,12 @@
 
 **验证**：2022 诺经济学奖 → 4 篇来源（新华每日电讯/央广网/中新网/人民日报）全部抓进。
 
-### 7.2 秘塔：引用来源（DOM 已有，暂不接）
+### 7.2 秘塔：引用来源（API 原生，已接好）
 
-秘塔回答下已有引用来源面板（DOM 可抓），暂不接入归档，后续可扩展。
+秘塔走 **API 路线**，`/api/session/{sid}` 返回的 `result.references` 里
+直接带来源列表（`title / link / snippet / date / publish_date / author /
+article_type`），`_build_messages` 已逐条挂到 assistant 消息 `sources`，
+不需要 DOM 展开。
 
 ### 7.3 注意事项
 
