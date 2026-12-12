@@ -768,11 +768,17 @@ def read_records(platform: str | None = None, limit: int = 200,
     files = []
     for d in dirs:
         files.extend(d.glob("*.json"))
-    # 文件名带日期前缀（2026-12-09_<sid>.json），倒序 = 最新在前
+    # 文件名带日期前缀（2026-12-09_<sid>.json），倒序 = 最新在前。
+    # 排除 state.json / errors.jsonl（非会话记录）。
     for f in sorted(files, reverse=True):
+        if f.name in ("state.json", "errors.jsonl"):
+            continue
         try:
             rec = json.loads(f.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
+            continue
+        # 会话记录必须带 schema_version + session_id（state.json 没有）
+        if not isinstance(rec, dict) or "session_id" not in rec:
             continue
         if query and query not in json.dumps(rec, ensure_ascii=False):
             continue
