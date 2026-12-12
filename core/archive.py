@@ -375,29 +375,51 @@ class SenseTimeAdapter(BaseAdapter):
 
         thinking 形状与秘塔 API 归档一致（list of {type, text}），
         record_usage 对两种平台统一处理。
+
+        来源 URL 嗅探（多轮安全）：商汤把来源 URL 藏在 React fiber props（DOM 只渲染
+        标题/域名，点击才 window.open(url)）。user 消息收集时向上 6 层配对自己的
+        chatContentWebSearch（每轮 user 各配各的，多轮互不串），读其文本 bar 的同时，
+        逐条 reference-popover 向上 fiber 找 url prop，按 DOM 顺序得 wurls，交给
+        _parse_sources 按索引回填。wurls 长度与来源条目一一对应；嗅探失败的条目留空。
         """
-        raw = await page.evaluate(r"""() => {
+        ref_sel = self.p.websearch_ref_selector or '[class*="reference-popover" i]'
+        raw = await page.evaluate(
+            """(refSel) => {
           const out = [];
-          // user 消息：PopUser_question-text（同轮次挂上它后面的搜索提示条「找到了 N 篇」）
+          // user 消息：PopUser_question-text（同轮次挂上它自己的搜索面板 bar + URL 列表 wurls）
           document.querySelectorAll('[class*="PopUser_question-text"]').forEach((c) => {
             const text = ((c.innerText || '') + '').trim();
             if (!text) return;
-            let bar = '';
-            let sib = c.parentElement;
+            let bar = ''; let wurls = []; let sib = c.parentElement;
             for (let d = 0; d < 6 && sib; d++) {
               const w = sib.querySelector('[class*="chatContentWebSearch"]');
-              if (w && w.offsetParent) { bar = (w.innerText || '').trim().slice(0, 4000); break; }
+              if (w && w.offsetParent) {
+                bar = (w.innerText || '').trim().slice(0, 4000);
+                w.querySelectorAll(refSel).forEach((it) => {
+                  // 条目根 = 自身含 title 子元素的 reference-popover（排除 -title/-footer 子元素
+                  // ——它们 class 含 'reference-popover' 子串会被 refSel 误匹配）
+                  if (!it.querySelector('[class*="reference-popover-title"]')) return;
+                  let url = '';
+                  const fk = Object.keys(it).find(function(k){ return k.indexOf('__reactFiber$') === 0; });
+                  let fiber = fk ? it[fk] : null;
+                  for (let x = 0; x < 5 && fiber; x++) {
+                    const mp = fiber.memoizedProps || {};
+                    if (typeof mp.url === 'string' && mp.url.indexOf('http') === 0) { url = mp.url; break; }
+                    fiber = fiber.return;
+                  }
+                  wurls.push(url);
+                });
+                break;
+              }
               sib = sib.parentElement;
             }
-            out.push({role: 'user', text: text.slice(0, 8000), bar: bar});
+            out.push({role: 'user', text: text.slice(0, 8000), bar: bar, wurls: wurls});
           });
           // assistant 消息：content_msg-container（有 MarkdownText）
           document.querySelectorAll('[class*="content_msg-container"]').forEach((c) => {
             const isMd = !!c.querySelector('[class*="MarkdownText"]');
             if (!isMd) return;
             const text = ((c.innerText || '') + '').trim();
-            // 思考区可能挂在消息容器内（默认渲染），也可能挂在同级的 Thinking_container 里
-            // （商汤把思考折叠块放在正文旁），两个位置都查
             const thinkIn = c.querySelector('[class*="Thinking_body"]');
             let thinkText = thinkIn ? ((thinkIn.innerText || '').trim().slice(0, 8000)) : '';
             if (!thinkText) {
@@ -413,10 +435,10 @@ class SenseTimeAdapter(BaseAdapter):
             }
           });
           return out;
-        }""")
+        }""", ref_sel)
         msgs: list[dict] = []
-        # 来源配对：user 消息收集时已同轮次抓到它自己的搜索提示条文本（bar，
-        # 展开态含全部来源行）；没展开/没搜索 → 空。再兜底读页面上已展开的容器。
+        # 来源配对：user 消息收集时已同轮次抓到它自己的搜索面板文本（bar）+ 嗅探到的
+        # URL 列表（wurls，按 DOM 顺序）。没展开/没搜索 → 空。再兜底读页面上已展开的容器。
         expanded_blocks = await self._read_websearch(page)
         for m in raw:
             role, text = m.get("role"), m.get("text") or ""
@@ -426,20 +448,25 @@ class SenseTimeAdapter(BaseAdapter):
                              "thinking": thinking, "sources": [], "ts": None})
             elif text:
                 msgs.append({"role": "user", "content": text,
-                             "sources": self._parse_sources(m.get("bar") or "", expanded_blocks),
+                             "sources": self._parse_sources(
+                                 m.get("bar") or "", expanded_blocks, m.get("wurls") or []),
                              "ts": None})
         return msgs
 
-    def _parse_sources(self, bar_text: str, expanded_blocks: list[str]) -> list[dict]:
+    def _parse_sources(self, bar_text: str, expanded_blocks: list[str],
+                       urls: list[str] | None = None) -> list[dict]:
         """把「找到了 N 篇资料…\n标题\n来源\n角标」拆成来源列表。
 
         bar_text = 该 user 消息同轮次抓到的已展开搜索面板全文（chatContentWebSearch）；
         expanded_blocks = 页面上已展开的搜索容器（兜底）。都没内容 → []。
+        urls = 同轮次 reference-popover 逐条嗅探到的 URL（按 DOM 顺序，与来源条目一一对应）；
+        按索引回填，嗅探失败/长度不齐的条目 url 留空（不静默造数据）。
         """
         text = bar_text or (expanded_blocks[-1] if expanded_blocks else "")
         if not text:
             return []
         lines = [l for l in text.split("\n") if l.strip()]
+        urls = urls or []
         sources: list[dict] = []
         i = 0
         if lines and lines[0].startswith("找到了"):
@@ -455,8 +482,9 @@ class SenseTimeAdapter(BaseAdapter):
                 i += 2
             else:
                 i += 1
+            url = urls[len(sources)] if len(sources) < len(urls) else ""
             sources.append({"title": title[:300], "source": src[:200],
-                            "url": "", "snippet": "", "date": ""})
+                            "url": url, "snippet": "", "date": ""})
         return sources
 
     async def list_sessions(self, page) -> list[dict]:

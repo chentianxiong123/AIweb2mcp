@@ -313,6 +313,7 @@
   "thinking_toggle_selector": "[class*=\"Thinking_button\" i]",
   "thinking_body_selector": "[class*=\"Thinking_body\" i]",
   "websearch_bar_selector": "[class*=\"websearch\" i]",
-  "websearch_content_selector": "[class*=\"chatContentWebSearch\" i]"
+  "websearch_content_selector": "[class*=\"chatContentWebSearch\" i]",
+  "websearch_ref_selector": "[class*=\"reference-popover\"]"
  }
 }
