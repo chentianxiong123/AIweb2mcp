@@ -117,7 +117,10 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # SELECTOR_MISS 误报）。set_model 收 None = 跳过。
                 is_new = not entry.get("url") and not cid
                 await drv.set_model(model if is_new else None)
-                await drv.set_options(options if is_new else None)
+                # set_options 是**页面级 toggle**（深度思考/联网），非会话级：
+                # 续接也应用绑定的选项快照（改会话配置 → 续接自动生效）。
+                # set_options 自身状态感知+验证：已是目标态不点、需要才点，幂等安全。
+                await drv.set_options(options)
                 # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
                 await drv.send(prompt)
                 answer = await drv.wait_answer(prompt, timeout=timeout)
