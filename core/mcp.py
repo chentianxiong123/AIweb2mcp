@@ -80,7 +80,7 @@ async def aiweb2mcp_handshake(
         avail = ", ".join(providers) or "（无）"
         return f"错误：未知平台 `{platform}`。可用平台：{avail}"
 
-    # 模型/选项由控制台配置（tutor_platforms_data.json），MCP 只选供应商。
+    # 模型/选项由控制台配置（platforms_data.json），MCP 只选供应商。
     # 握手时把**当前控制台配置值**快照冻结进会话池：
     #   同一 token 续接 → 沿用冻结值（下游无感）
     #   控制台改配置 → 只影响新握手的新会话，不改已绑定 token

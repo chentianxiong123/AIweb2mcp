@@ -57,7 +57,7 @@
 
 Python 3.10+ · Playwright（复用本机 Chrome/Edge）· FastAPI · mcp SDK · React/Vite 管理台。
 
-核心层 `core/` 原创（MIT），`tutor_platforms_data.json` 是实测回填的选择器数据
+核心层 `core/` 原创（MIT），`platforms_data.json` 是实测回填的选择器数据
 （功能性事实，来源见 LICENSE）。
 
 ## 目录
@@ -84,7 +84,7 @@ skills/web-led-coding/   web 主导写代码 skill（SKILL.md + web-prompt.md，
 web/                   React 管理台
 tests/                 单元测试 + mock 网站 + e2e（不打真上游）
 docs/                  设计决策与调研（见下）
-tutor_platforms_data.json  平台选择器数据
+platforms_data.json  平台选择器数据
 ```
 
 **文档索引**：[架构与绑定](docs/architecture-token-binding.md) ·

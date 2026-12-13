@@ -51,7 +51,7 @@
 
 ## 配置结构
 
-`tutor_platforms_data.json` 每个平台新增：
+`platforms_data.json` 每个平台新增：
 
 ```json
 {

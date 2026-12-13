@@ -1,7 +1,7 @@
 # 文件上传（通用实现规范）
 
 > 一套 web 稳定传文件的方法，**所有平台统一走这个实现**。
-> 基类 `AsyncWebDriver.upload_file()` 已内置，新平台只需在 `tutor_platforms_data.json`
+> 基类 `AsyncWebDriver.upload_file()` 已内置，新平台只需在 `platforms_data.json`
 > 里配 `upload_box_selector`（或页面本来就有静态 `input[type=file]`），即可直接支持。
 
 ## 下游怎么用（MCP 层）
@@ -43,7 +43,7 @@ await chooser.set_files(abs_path)
 - **file input 是点击后动态创建**的（商汤式）：探测时看不到，accept 只在点击后暴露。
 - `expect_file_chooser()` 接住系统文件选择调用 → `chooser.set_files(本地绝对路径)`。
 
-## 平台配置（`tutor_platforms_data.json`）
+## 平台配置（`platforms_data.json`）
 
 每个平台在 provider 里加（可省略，省略=不支持上传）：
 

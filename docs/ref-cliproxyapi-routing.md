@@ -26,7 +26,7 @@
 
 ### 2.4 `SessionAffinitySelector`（会话亲和）
 - `extractExplicitSessionIDs`（显式 session id）→ `pickLCP`（LCP 匹配）→ `extractSessionIDs`（headers/body/metadata）→ **按 session id 绑定同一 auth**
-- 会话亲和：同会话→同一上游（**对应 tutor 要的"同一消费者→同一会话"**）
+- 会话亲和：同会话→同一上游（**对应 本项目 要的"同一消费者→同一会话"**）
 
 ## 3. 选路前置（冷却/资格/权重）
 
@@ -49,9 +49,9 @@
   → 返回选中 auth → 转发请求
 ```
 
-## 5. 结论（对 tutor 的借鉴）
+## 5. 结论（对 本项目 的借鉴）
 
-| CLIProxyAPI 路由策略 | tutor 可借鉴 |
+| CLIProxyAPI 路由策略 | 本项目 可借鉴 |
 |---|---|
 | **SessionAffinity**（会话亲和） | **同消费者→同一会话**（用户明确要的）——已有先例 |
 | **WeightedRoundRobin** | 多供应商**加权轮换**（降风控） |
@@ -59,4 +59,4 @@
 | **冷却（408/500/502/503/504）** | 平台错误 → 冷却该平台（自动降风控） |
 | **资格过滤** | 供应商启停（disabled 排除） |
 
-> **核心洞察**：CLIProxyAPI 的会话亲和（SessionAffinity）+ 加权轮换（WeightedRoundRobin）+ 冷却 = **tutor 调度策略的完整蓝图**（会话亲和已实现，轮换/冷却可移植）。
+> **核心洞察**：CLIProxyAPI 的会话亲和（SessionAffinity）+ 加权轮换（WeightedRoundRobin）+ 冷却 = **本项目 调度策略的完整蓝图**（会话亲和已实现，轮换/冷却可移植）。

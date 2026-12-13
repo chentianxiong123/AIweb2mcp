@@ -1,6 +1,6 @@
 """维度标准化补充回归：选型维度 roundtrip、config 校验边界、导出、会话池边角。
 
-**隔离原则（防污染真实 tutor_platforms_data.json）**：所有写操作都 monkeypatch
+**隔离原则（防污染真实 platforms_data.json）**：所有写操作都 monkeypatch
 `core.config.PLATFORM_DATA` 到 tmp 副本 + `reload_providers()` 清缓存——
 同进程、pytest 原生，不靠子进程传 env（那条路反复验证有坑，弃用）。
 绝不 import 后碰真实数据文件。
@@ -23,7 +23,7 @@ PROJ = Path(__file__).resolve().parent.parent
 def plat_data(tmp_path: Path, monkeypatch) -> Path:
     """把 config 的 PLATFORM_DATA 指向 tmp 副本，清缓存；测试结束还原。"""
     data = tmp_path / "platforms.json"
-    data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
+    data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     monkeypatch.setattr(c, "PLATFORM_DATA", data)
     c.reload_providers()
     yield data

@@ -15,7 +15,7 @@ import tempfile
 import time
 import urllib.request
 
-HOLD_FILE = "/tmp/tutor-cdp-hold.json"
+HOLD_FILE = "/tmp/aiweb-cdp-hold.json"
 
 
 def main() -> None:
@@ -34,7 +34,7 @@ def main() -> None:
         return
 
     exe = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chrome")
-    udir = tempfile.mkdtemp(prefix=f"tutor-hold-{args.port}-")
+    udir = tempfile.mkdtemp(prefix=f"aiweb-hold-{args.port}-")
     proc = subprocess.Popen(
         [exe, f"--remote-debugging-port={args.port}", f"--user-data-dir={udir}",
          "--no-first-run", "--no-default-browser-check", "about:blank"],

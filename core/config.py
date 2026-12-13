@@ -1,6 +1,6 @@
 """平台配置与全局设置。
 
-数据来源：tutor_platforms_data.json（功能性事实：各网页版平台的选择器/URL/正则，
+数据来源：platforms_data.json（功能性事实：各网页版平台的选择器/URL/正则，
 实测回填，不含任何受版权保护的表达性代码）。本模块只做数据结构定义与加载。
 """
 
@@ -21,7 +21,7 @@ LOGS_DIR: Path = DATA_DIR / "logs"
 # profile 根目录可配置（默认 data/profiles）：单一目录 <browser>/，Chrome 直接在里头跑、
 # 直接读写登录态。没有种子/副本/软链那套（已彻底废弃）。
 PLATFORM_DATA: Path = Path(
-    os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "tutor_platforms_data.json")
+    os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "platforms_data.json")
 )
 
 for _d in (DATA_DIR, PROFILES_DIR, LOGS_DIR):
@@ -117,7 +117,7 @@ def load_providers() -> dict[str, Provider]:
 
 
 def reload_providers() -> None:
-    """清平台配置缓存（改完 tutor_platforms_data.json 必须调，否则读到旧的）。"""
+    """清平台配置缓存（改完 platforms_data.json 必须调，否则读到旧的）。"""
     global _cache
     _cache = None
 
@@ -165,7 +165,7 @@ def platform_models(key: str) -> dict:
 
 
 def save_platform_models(key: str, models: dict) -> dict:
-    """保存某平台支持的模式（模型）配置，写回 tutor_platforms_data.json。
+    """保存某平台支持的模式（模型）配置，写回 platforms_data.json。
 
     只改 list / default / meta（UI 可编辑的部分）；
     selector 是驱动内部配置（CSS 选择器），不给 UI 改，原样保留。
@@ -239,7 +239,7 @@ def platform_options(key: str) -> dict:
 
 
 def save_platform_options(key: str, options: dict) -> dict:
-    """保存某平台的选型（叠加开关）配置，写回 tutor_platforms_data.json。
+    """保存某平台的选型（叠加开关）配置，写回 platforms_data.json。
 
     UI 只改 name / type / list / default / maintained；selector 是驱动配置，原样保留。
     options 空 = 该平台无选型维度 → 写回 options: null。

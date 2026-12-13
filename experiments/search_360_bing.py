@@ -28,7 +28,7 @@ def launch_chrome(port: int) -> tuple[subprocess.Popen, str]:
         or shutil.which("chrome")
     if not exe:
         raise SystemExit("找不到 chrome/chromium 可执行文件")
-    udir = tempfile.mkdtemp(prefix=f"tutor-exp-{port}-")
+    udir = tempfile.mkdtemp(prefix=f"aiweb-exp-{port}-")
     proc = subprocess.Popen(
         [exe, f"--remote-debugging-port={port}", f"--user-data-dir={udir}",
          "--no-first-run", "--no-default-browser-check", "about:blank"],

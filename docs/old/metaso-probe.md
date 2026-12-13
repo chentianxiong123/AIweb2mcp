@@ -35,7 +35,7 @@ div（父级，cls=''）
 2. `thinking-container` 下有**两个 button**，第二个是图标按钮。用
    `button:has-text("思考了")` 精确选中第一个。
 
-最终选择器（`tutor_platforms_data.json`）：
+最终选择器（`platforms_data.json`）：
 ```json
 "thinking_selector": "div.reasoning",
 "thinking_toggle_selector": "[class*=\"thinking-container\" i] button:has-text(\"思考了\")"

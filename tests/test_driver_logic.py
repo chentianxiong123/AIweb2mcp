@@ -28,7 +28,7 @@ PROJ = Path(__file__).resolve().parent.parent
 
 def _provider(key: str, **over) -> Provider:
     """按 key 从真实数据构造 Provider，再叠 fields（不写盘、不碰真实文件）。"""
-    raw = json.loads((PROJ / "tutor_platforms_data.json").read_text(encoding="utf-8"))
+    raw = json.loads((PROJ / "platforms_data.json").read_text(encoding="utf-8"))
     p = Provider.from_json(key, raw[key])
     for k, v in over.items():
         setattr(p, k, v)

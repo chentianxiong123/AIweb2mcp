@@ -2,7 +2,7 @@
 
 用子进程跑（config.PLATFORM_DATA 在 import 时读 env，子进程隔离最干净，
 避免污染其它测试的 config 单例）。文件用 tmp 副本，绝不碰真实
-tutor_platforms_data.json。
+platforms_data.json。
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ print("OK")
 
 def test_model_roundtrip_byte_identical(tmp_path: Path) -> None:
     data = tmp_path / "platforms.json"
-    data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
+    data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     env = dict(os.environ, AIWEB2MCP_PLATFORM_DATA=str(data))
     r = subprocess.run(
         [sys.executable, "-c", _CODE], cwd=PROJ, env=env,
@@ -66,7 +66,7 @@ def test_model_roundtrip_byte_identical(tmp_path: Path) -> None:
 def test_selector_never_editable(tmp_path: Path) -> None:
     """selector（驱动内部配置）UI 永不改写：加/删模式后原值保留。"""
     data = tmp_path / "platforms.json"
-    data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
+    data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     env = dict(os.environ, AIWEB2MCP_PLATFORM_DATA=str(data))
     code = _CODE.replace('print("OK")', '') + """
 import json

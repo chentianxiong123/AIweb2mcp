@@ -22,7 +22,7 @@ PROJ = Path(__file__).resolve().parent.parent
 def client(tmp_path: Path, monkeypatch) -> TestClient:
     """指向 tmp 平台数据的 FastAPI TestClient（隔离真实数据文件）。"""
     data = tmp_path / "platforms.json"
-    data.write_bytes((PROJ / "tutor_platforms_data.json").read_bytes())
+    data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     monkeypatch.setattr(c, "PLATFORM_DATA", data)
     c.reload_providers()
     import ui_server

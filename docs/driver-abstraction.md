@@ -30,7 +30,7 @@
    register("doubao", DoubaoDriver)
    ```
 
-3. **加配置**：在 `tutor_platforms_data.json` 加条目（URL / 登录 / 模型 / 选型维度 / 思考区），
+3. **加配置**：在 `platforms_data.json` 加条目（URL / 登录 / 模型 / 选型维度 / 思考区），
    然后在管理台启用 + 登录。
 
 之后下游握手时就能选它（`list_web_llms` 会列出来），`webchat` 自动生效。
