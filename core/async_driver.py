@@ -357,6 +357,11 @@ class AsyncWebDriver:
 
         维度语义：options={维度名: 目标值}。single 维度内互斥，点选项即生效；
         toggle 维度基类不处理（商汤子类自己点击开关）。无配置/未传 = 跳过。
+
+        **状态感知（续接安全）**：先读当前选中值，等于目标就跳过（幂等）；
+        控件不在页面（如会话页无搜索范围下拉）→ 跳过不报错——搜索范围是
+        搜索框级控件，进会话页本就不需要重设，且默认值（全网）是安全的。
+        控件存在但目标值点不到 → 明确报错（不静默）。
         """
         if not options:
             return
@@ -371,6 +376,16 @@ class AsyncWebDriver:
                 raise SelectorError(
                     f"平台 {self.p.key} 选型「{name}」未配 selector/item_selector")
             item_sel = item_tpl.format(value=val)
+            # 控件不在当前页面（会话页无搜索范围下拉）→ 跳过（默认值安全，不重设）
+            if await self.page.locator(open_sel).count() == 0:
+                continue
+            # 状态感知：读当前选中值，等于目标就跳过（幂等）
+            try:
+                cur = (await self.page.locator(open_sel).first.inner_text()).strip()
+            except Exception:  # noqa: BLE001 - 读不到当前值就照常点
+                cur = ""
+            if cur and cur == str(val).strip():
+                continue
             async with _input_guard():
                 await self.page.locator(open_sel).first.click()
                 await self.page.wait_for_timeout(500)

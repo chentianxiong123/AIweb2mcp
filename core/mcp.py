@@ -187,7 +187,8 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
         return opts  # 未维护/非法 → 错误 JSON
     # 绑定的上游冷却中：明确提示，不硬闯（等它恢复）
     if scheduler.cooldown.is_cooling(platform):
-        remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
+        # cooldown.status() 返回 {platform: 剩余秒}（float，不是 dict）——直接取。
+        remain = scheduler.cooldown.status().get(platform, 0.0)
         return error_json("PLATFORM_COOLDOWN",
                           f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
