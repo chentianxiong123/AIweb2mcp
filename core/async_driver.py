@@ -851,10 +851,11 @@ class SenseTimeDriver(AsyncWebDriver):
             await self.page.wait_for_timeout(600)
 
     async def set_options(self, options: dict | None) -> None:
-        """商汤选项开关（深度思考/联网）：点 `[class*='chatTypeSelector']` 对应项。
+        """商汤选项开关（深度思考/联网）：**状态感知 + 点到位验证**（不盲点）。
 
-        选项是页面级 toggle，不是会话级。默认状态 = 页面默认（关），
-        options 传空就跳过（用默认）。未维护选项选「开」已在 mcp 层报错；选「关」不入快照，到不了这里。
+        开关的 DOM 特征：选中态 class 带 `Chat_v2_selected__c5f3w`（实测）。
+        每个维度先读当前选中态，与目标比对，需要才点；点完复查选中态，
+        没切到就再点（最多 3 次）——不静默假设点中。
         """
         if not options:
             return
@@ -863,25 +864,49 @@ class SenseTimeDriver(AsyncWebDriver):
             cfg = opt_cfg.get(name) or {}
             if (cfg.get("type") or "toggle") != "toggle":
                 continue  # single 维度不归商汤驱动处理
-            if str(val) != "开":
-                continue  # 商汤页面默认是「关」，目标「关」无需动作
+            target_on = str(val) == "开"
             sel = cfg.get("selector") or ""
             if not sel:
                 continue  # 无 selector（未维护）→ 跳过
             loc = self.page.locator(sel).first
             if await loc.count() == 0:
+                # 目标「关」+ 页面没渲染该开关 → 无动作（已关/无此控制）
+                # 目标「开」+ 没找到 → 明确报错（不静默）
+                if not target_on:
+                    continue
                 raise SelectorError(
                     f"平台 {self.p.key} 选项「{name}」开关未出现: {sel!r}")
-            async with _input_guard():
-                await loc.click()  # 默认关 → 点一次 = 开
-            await self.page.wait_for_timeout(400)
-            # 商汤「联网」点击会弹出说明浮层（ant-popover-open），
-            # 不关会挡住后续交互（续接点侧边栏被浮层挡 → 超时）。Esc 关闭。
-            try:
-                await self.page.keyboard.press("Escape")
-                await self.page.wait_for_timeout(200)
-            except Exception:  # noqa: BLE001 - Esc 关浮层失败不阻断
-                pass
+
+            async def _is_selected() -> str:
+                # 返回 'on'/'off'：读按钮 class 是否带 selected。
+                # sel 可能含 Playwright 伪类（:has-text），原生 querySelector 不支持 → 用 locator。
+                lc = self.page.locator(sel).first
+                return 'unknown' if await lc.count() == 0 else await lc.evaluate(
+                    "(b) => /selected/i.test(b.className||'') ? 'on' : 'off'")
+
+            for _ in range(3):
+                cur = await _is_selected()
+                if cur == 'unknown':
+                    continue
+                if (cur == 'on') == target_on:
+                    break  # 已是目标态，不用点
+                async with _input_guard():
+                    await loc.click()
+                await self.page.wait_for_timeout(400)
+                # 商汤「联网」点击会弹出说明浮层，Esc 关闭（挡后续交互）。
+                try:
+                    await self.page.keyboard.press("Escape")
+                    await self.page.wait_for_timeout(200)
+                except Exception:  # noqa: BLE001
+                    pass
+            # 最终验证（不兜底：切不到位就抛错，明确报）
+            final = await _is_selected()
+            if final == 'unknown':
+                return  # 读不到状态（选择器没匹配上），不静默造假
+            if (final == 'on') != target_on:
+                raise SelectorError(
+                    f"平台 {self.p.key} 选项「{name}」切不到目标态「{val}」"
+                    f"（当前={'开' if final == 'on' else '关'}）")
 
     async def new_chat(self) -> None:
         await super().new_chat()

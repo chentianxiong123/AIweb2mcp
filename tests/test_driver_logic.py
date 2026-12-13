@@ -287,14 +287,24 @@ async def _test_st_set_options_only_open_clicked_impl() -> None:
     sel_think = prov.options["深度思考"]["selector"]
     sel_net = prov.options["联网"]["selector"]
     _set_count(locs, sel_think, 1)
-    _set_count(locs, sel_net, 0)  # 联网关闭目标 → 不点
+    _set_count(locs, sel_net, 0)  # 联网关闭目标 → 不点（count=0 分支查它）
+    # 脚本化 locator.evaluate：读 selected class（商汤 toggle 的 _is_selected）
+    # 深度思考：初始 off（需点开）→ 点一次后 on；联网：count=0 → 读 unknown
+    seq_think = ['off', 'on']
+    calls_think = 0
+    async def _think_eval(_js):
+        nonlocal calls_think
+        i = min(calls_think, len(seq_think) - 1)
+        calls_think += 1
+        return seq_think[i]
+    locs[sel_think].evaluate = AsyncMock(side_effect=_think_eval)
     with patch("core.async_driver._input_guard") as g:
         g.return_value.__aenter__ = AsyncMock(return_value=None)
         g.return_value.__aexit__ = AsyncMock(return_value=False)
         await drv.set_options({"深度思考": "开", "联网": "关"})
-    locs[sel_think].click.assert_awaited()  # 深度思考开 → 点
+    locs[sel_think].click.assert_awaited()  # 深度思考 off→on 点了
     assert locs[sel_net] is not None  # 注册过（count=0 分支也查了它）
-    locs[sel_net].click.assert_not_awaited()  # 但没点
+    locs[sel_net].click.assert_not_awaited()  # 联网 目标关+count0 → 不点
 
 
 
