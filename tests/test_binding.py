@@ -155,7 +155,7 @@ assert models["maintained"] == ["SenseNova-V6.5-Pro"]
 opts = _default_options("metaso")
 assert opts == {"搜索范围": "全网"}, opts
 opts = _default_options("sensetime")
-assert opts == {}, opts  # 当前两开关均关 → 空快照（页面默认）
+assert opts == {"深度思考": "开"}, opts  # 深度思考默认开 → 入快照；联网默认关 → 不进
 print("OK")
 """
     # 用子进程隔离真实配置读取（只读断言，不写真实文件）

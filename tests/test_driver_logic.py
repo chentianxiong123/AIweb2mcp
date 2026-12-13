@@ -328,9 +328,25 @@ def test_st_set_options_skips_single_and_off() -> None:
 # ---------------------------------------------------------------- _default_options 快照语义
 
 def test_snapshot_toggle_off_not_included() -> None:
-    """toggle 默认关 = 页面默认、无动作 → 不入快照。"""
+    """toggle 默认关 → 不进快照（联网默认关）。深度思考默认开单独验证。"""
     from core.mcp import _default_options
+    # 联网默认关 → 不入快照（不管深度思考默认如何）
     prov = _provider("sensetime")
+    with patch("core.mcp.load_providers", return_value={"sensetime": prov}):
+        snap = _default_options("sensetime")
+    # 深度思考默认开 → 入快照；联网默认关 → 不进
+    assert snap == {"深度思考": "开"}, snap
+
+
+def test_snapshot_toggle_off_default_not_included() -> None:
+    """全关的 provider → 空快照（纯默认关平台）。"""
+    from core.mcp import _default_options
+    prov = _provider("sensetime", options={
+        "深度思考": {"type": "toggle", "list": ["开", "关"], "default": "关",
+                    "maintained": ["开", "关"]},
+        "联网": {"type": "toggle", "list": ["开", "关"], "default": "关",
+                 "maintained": ["开", "关"]},
+    })
     with patch("core.mcp.load_providers", return_value={"sensetime": prov}):
         snap = _default_options("sensetime")
     assert snap == {}, snap  # 两开关均关 → 空快照
