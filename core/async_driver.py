@@ -656,30 +656,28 @@ class SenseTimeDriver(AsyncWebDriver):
     async def _ensure_side_open(self) -> None:
         """确保侧边栏展开且**历史列表加载完成**（事件驱动，不猜时间）。
 
-        商汤历史列表是异步加载 + 虚拟滚动：打开页面后约 6s 才渲染出项
-        （DOM=0 → 84），且只渲染可见区（可见≈4）。若不等加载完成直接读，
-        _visible_titles 会拿空 → current_cid 空 → 续接失败。
-        加载完成信号：出现**至少一个可见非空标题**（比 loading 图标可靠）。
+        商汤侧边栏**会被前端自动折叠**（会话切换/页面操作后收起），
+        历史列表异步加载 + 虚拟滚动。
+
+        展开按钮**无稳定选择器**（无 aria-label、class 随机），实测位置固定在
+        左上角（x∈[15,35], y∈[60,90]）——按坐标点。点完验证标题出现（事件驱动）；
+        已展开（标题可见）直接返回，不重复点（避免反复切折叠）。
         """
-        for _ in range(2):
+        for _ in range(3):
             try:
                 if await self._has_visible_title():
                     return
             except Exception:  # noqa: BLE001
                 pass
-            # 侧边栏收起时点展开按钮
-            for sel in ('button[aria-label*="展开侧边栏"]',
-                        '[class*="sidebar"][class*="toggle"]',
-                        'button[aria-label*="菜单"]', '[class*="menu"][class*="collapse"]'):
+            # 侧边栏折叠 → 按坐标点左上角展开按钮（无稳定选择器，实测固定位置）
+            for cx, cy in ((25, 74), (20, 74), (30, 68)):
                 try:
-                    b = self.page.locator(sel).first
-                    if await b.count() > 0 and await b.is_visible():
-                        await b.click()
-                        break
+                    await self.page.mouse.click(cx, cy)
+                    break
                 except Exception:  # noqa: BLE001
                     continue
-            # 等历史加载完成（可见标题出现）
-            for _ in range(12):  # 最多 ~12s
+            # 等历史加载完成（可见标题出现），最多 ~12s
+            for _ in range(12):
                 try:
                     if await self._has_visible_title():
                         return
