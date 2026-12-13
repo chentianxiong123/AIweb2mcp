@@ -1,0 +1,210 @@
+"""文件上传能力（通用 file chooser 模式）测试。
+
+覆盖 async_driver.AsyncWebDriver.upload_file 的两条路径：
+1. 静态 input[type=file] 在 DOM → set_input_files 直接设（秘塔式）
+2. 无静态 file input → 真实点击上传框 → expect_file_chooser → set_files（商汤式）
+
+以及失败路径（文件不存在 / 平台未配上传框 / 上传框未出现 / file chooser 未弹出）
+都明确抛 UploadError，不静默。
+"""
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+PROJ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJ))
+
+from core.async_driver import AsyncWebDriver
+from core.driver import UploadError
+
+
+def _provider(key: str = "sensetime", **over) -> "object":
+    from core.config import Provider
+
+    raw = {
+        "key": key,
+        "name": "测试",
+        "url": "https://x/",
+        "upload_box_selector": "[class*='uploadBox']",
+    }
+    p = Provider.from_json(key, raw)
+    for k, v in over.items():
+        setattr(p, k, v)
+    return p
+
+
+def _fake_page() -> tuple[AsyncMock, dict]:
+    """脚本化 Page：locator(sel) 首次命中注册 mock。
+
+    返回 (page, locs)。locs[sel].count / click / set_input_files / evaluate 可预设。
+    """
+    page = AsyncMock()
+    page.wait_for_timeout = AsyncMock()
+    page.keyboard = AsyncMock()
+    locs: dict[str, MagicMock] = {}
+
+    def _locator(sel: str) -> MagicMock:
+        if sel not in locs:
+            m = AsyncMock()
+            m.first = m
+            m.count = AsyncMock(return_value=0)
+            m.click = AsyncMock()
+            m.set_input_files = AsyncMock()
+            m.is_visible = AsyncMock(return_value=True)
+            locs[sel] = m
+        return locs[sel]
+
+    page.locator = MagicMock(side_effect=_locator)
+    return page, locs
+
+
+def _write_tmp_file(name: str = "x.txt") -> Path:
+    f = Path("/tmp") / f"_upload_test_{name}"
+    f.write_text("测试内容", encoding="utf-8")
+    return f
+
+
+# ---------------------------------------------------------------- 路径1：静态 file input
+
+async def _test_static_input_impl() -> None:
+    page, locs = _fake_page()
+    # 页面上有一个静态 file input（秘塔式）
+    page.locator('input[type="file"]').count = AsyncMock(return_value=1)
+    prov = _provider()
+    drv = AsyncWebDriver(page, prov)
+    f = _write_tmp_file("static.txt")
+    await drv.upload_file(str(f))
+    # set_input_files 被调，用了 resolve 的绝对路径
+    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once()
+    # 不走上传框点击路径
+    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
+
+
+def test_upload_static_file_input() -> None:
+    import asyncio
+
+    asyncio.run(_test_static_input_impl())
+
+
+# ---------------------------------------------------------------- 路径2：file chooser 模式
+
+async def _test_chooser_impl() -> None:
+    page, locs = _fake_page()
+    # 无静态 file input → 走上传框点击 + file chooser
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider()  # upload_box_selector 已配
+    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
+    # 模拟 expect_file_chooser：返回一个 AsyncMock 上下文，value = chooser mock
+    chooser = AsyncMock()
+    chooser.set_files = AsyncMock()
+
+    class _FC:
+        def __init__(self, page):
+            self.page = page
+            self._val = chooser
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        # Playwright 的 AsyncEventInfo.value 是 **async property**（须 await）
+        @property
+        async def value(self):
+            return self._val
+
+    page.expect_file_chooser = MagicMock(return_value=_FC(page))
+    drv = AsyncWebDriver(page, prov)
+    f = _write_tmp_file("chooser.txt")
+    await drv.upload_file(str(f))
+    # 真实点击上传框 + chooser.set_files 被调
+    page.locator(prov.upload_box_selector).first.click.assert_awaited_once()
+    chooser.set_files.assert_awaited_once()
+
+
+def test_upload_file_chooser_mode() -> None:
+    import asyncio
+
+    asyncio.run(_test_chooser_impl())
+
+
+# ---------------------------------------------------------------- 失败路径
+
+async def _test_missing_file_impl() -> None:
+    page, _ = _fake_page()
+    prov = _provider()
+    drv = AsyncWebDriver(page, prov)
+    with pytest.raises(UploadError):
+        await drv.upload_file("/tmp/definitely-not-exist-xyz.txt")
+
+
+def test_upload_missing_file_raises() -> None:
+    import asyncio
+
+    asyncio.run(_test_missing_file_impl())
+
+
+async def _test_no_selector_impl() -> None:
+    page, _ = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider(upload_box_selector="")  # 未配上传框
+    drv = AsyncWebDriver(page, prov)
+    f = _write_tmp_file("nosel.txt")
+    with pytest.raises(UploadError):
+        await drv.upload_file(str(f))
+
+
+def test_upload_no_selector_raises() -> None:
+    import asyncio
+
+    asyncio.run(_test_no_selector_impl())
+
+
+async def _test_box_missing_impl() -> None:
+    page, _ = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider()
+    # 上传框不存在（count=0）
+    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=0)
+    drv = AsyncWebDriver(page, prov)
+    f = _write_tmp_file("boxmissing.txt")
+    with pytest.raises(UploadError):
+        await drv.upload_file(str(f))
+
+
+def test_upload_box_missing_raises() -> None:
+    import asyncio
+
+    asyncio.run(_test_box_missing_impl())
+
+
+async def _test_chooser_not_raised_impl() -> None:
+    page, _ = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider()
+    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
+
+    class _FCErr:
+        async def __aenter__(self):
+            raise TimeoutError("no chooser")
+
+        async def __aexit__(self, *a):
+            return False
+
+    page.expect_file_chooser = MagicMock(return_value=_FCErr())
+    drv = AsyncWebDriver(page, prov)
+    f = _write_tmp_file("nochooser.txt")
+    with pytest.raises(UploadError):
+        await drv.upload_file(str(f))
+
+
+def test_upload_chooser_not_raised_raises() -> None:
+    import asyncio
+
+    asyncio.run(_test_chooser_not_raised_impl())

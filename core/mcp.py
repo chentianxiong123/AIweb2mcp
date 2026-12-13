@@ -159,12 +159,15 @@ def _bound_options(pool, token: str, platform: str):
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
+async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "") -> str:
     """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
         prompt: 提问内容。
         token: 握手拿到的专属 token，每轮传同一个（不要重新握手）。
+        file: 可选本地文件路径（如 /path/x.txt / x.pdf），提问前上传到平台输入区。
+              文件类型受平台白名单限制（不在白名单明确报 UploadError）；
+              代码文件（.py/.ts）多数平台不在白名单，建议读内容塞进 prompt。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -193,7 +196,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
                           f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
     r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
-                            timeout=get_timeout())
+                            timeout=get_timeout(), file=file)
     return r["answer"]
 
 

@@ -14,7 +14,7 @@ import functools
 import json
 from collections.abc import Awaitable, Callable
 
-from core.driver import CaptchaError, LoginExpiredError, SelectorError, SessionLostError
+from core.driver import CaptchaError, LoginExpiredError, SelectorError, SessionLostError, UploadError
 from core.task_gate import TaskGateError
 
 
@@ -32,6 +32,7 @@ ERROR_CODE_MAP: dict[type[BaseException], str] = {
     SessionLostError: "SESSION_LOST",
     CaptchaError: "CAPTCHA",
     SelectorError: "SELECTOR_MISS",
+    UploadError: "UPLOAD_FAILED",
     TaskGateError: "GATE_BUSY",
     TimeoutError: "TIMEOUT",
 }

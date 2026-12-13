@@ -88,6 +88,13 @@ class Provider:
     # 来源现在走归档 API 路线（MetasoAdapter._source 从 references 取）；
     # 数据文件里残留的同名字段会被 from_json 跳过（hasattr 为 False，不写入 Provider）。
 
+    # ── 文件上传（通用 file chooser 模式，见 docs/file-upload.md）──
+    # 上传框选择器：点击它会弹出浏览器系统文件选择（file chooser）。
+    # 部分平台（如商汤）的 file input 是**点击后动态创建**的，探测时看不到，
+    # 所以不能靠 input[type=file] 直接定位，必须走「真实点击上传框 → 接住 file chooser」。
+    # 空 = 该平台未配上传能力（调 upload_file 会明确报 NOT_SUPPORTED）。
+    upload_box_selector: str = ""
+
     @classmethod
     def from_json(cls, key: str, data: dict) -> "Provider":
         p = cls(key=key)

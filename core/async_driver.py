@@ -27,6 +27,7 @@ from core.driver import (
     STABLE_ROUNDS,
     TYPING_DELAY,
     TYPING_MAX_LEN,
+    UploadError,
 )
 
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
@@ -395,6 +396,57 @@ class AsyncWebDriver:
                         f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
                 await item.click()
             await self.page.wait_for_timeout(500)
+
+    async def upload_file(self, path: str) -> None:
+        """上传本地文件（**通用实现**，其他平台照此配置即可，见 docs/file-upload.md）。
+
+        两条路径自动选（不靠猜）：
+        1. 静态 `input[type=file]` 在 DOM 里 → `set_input_files` 直接设（最稳，绕过 UI）。
+           秘塔式：DOM 里有 file input（accept=图片/文档白名单），Playwright 会按 accept 校验。
+        2. 无静态 file input → file chooser 模式：真实点击上传框 → `expect_file_chooser`
+           接住系统文件选择 → `chooser.set_files(本地路径)`。
+           商汤式：点击上传框后才**动态创建** file input（探测时看不到，accept 文档白名单）。
+
+        失败明确抛 UploadError，不静默跳过（用户「失败要明确」）。
+        """
+        import pathlib
+        f = pathlib.Path(path).expanduser()
+        if not f.is_file():
+            raise UploadError(f"文件不存在: {path!r}")
+        abs_path = str(f.resolve())
+
+        # 1) 静态 file input 优先（直接 set_input_files，最稳）
+        static_in = self.page.locator('input[type="file"]')
+        if await static_in.count() > 0:
+            try:
+                await static_in.first.set_input_files(abs_path)
+            except Exception as e:
+                raise UploadError(
+                    f"平台 {self.p.key} 静态 file input 设置失败"
+                    f"（可能文件类型不在平台 accept 白名单）: {e}") from e
+            await self.page.wait_for_timeout(500)
+            return
+
+        # 2) 无静态 file input → file chooser 模式
+        sel = self.p.upload_box_selector or ""
+        if not sel:
+            raise UploadError(
+                f"平台 {self.p.key} 无静态 file input 且未配 upload_box_selector，"
+                f"无法上传文件（{path!r}）")
+        box = self.page.locator(sel).first
+        if await box.count() == 0:
+            raise UploadError(f"平台 {self.p.key} 上传框未出现: {sel!r}")
+        # **必须真实 locator.click()**：JS dispatchEvent 不被 React 组件接收（实测）
+        try:
+            async with self.page.expect_file_chooser(timeout=10000) as fc:
+                await box.click(timeout=8000)
+            # fc.value 是 **async property**（AsyncEventInfo.value）→ 必须 await
+            chooser = await fc.value
+            await chooser.set_files(abs_path)
+        except Exception as e:
+            raise UploadError(
+                f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: {sel!r}: {e}") from e
+        await self.page.wait_for_timeout(500)
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()

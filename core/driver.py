@@ -24,6 +24,10 @@ class SessionLostError(RuntimeError):
     """token 绑定的上游会话已失效（被用户删/过期）——明确报错，不静默 new_chat 丢上下文。"""
 
 
+class UploadError(RuntimeError):
+    """文件上传失败——明确报错，不静默跳过（用户「失败要明确」）。"""
+
+
 TYPING_MAX_LEN = 40  # 短于此逐字符输入（拟人），超过 fill（模拟粘贴）
 TYPING_DELAY = (30, 80)  # 逐字符延迟范围（毫秒）
 STABLE_ROUNDS = 1  # 生成信号消失后需连续稳定轮数
