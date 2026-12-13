@@ -39,16 +39,15 @@
 
 ## 核心能力
 
-- **MCP 工具（5 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
-  / `aiweb2mcp_list_tokens`
+- **MCP 工具（3 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat`
 - **握手定死上游**：一个 token = 一个 (平台, 模式) = 一个持久会话，终身复用
 - **模型/选型由控制台配，MCP 只选供应商**：`list_web_llms` 只返回平台；模型/选型的
   `list`/`default`/`maintained` 在控制台配（禁用项 = 未维护，选中会报错，不静默跑偏）
 - **归档 schema v1（冻结）**：每会话一个 JSON + `state.json` 增量去重；`iter_sessions`
   流式契约（秘塔 API 路线 / 商汤 DOM 路线），平台适配器对外模拟标准契约
 - **web 主导写代码 skill**：`skills/web-led-coding/`（大模型主导、小模型执行、激活式）
-- **结构化返回**：`webchat_detailed` → `{answer, conversation_id, platform, model}`
-  （思考区/来源抓取在**归档层**，主功能不混入正文）
+- **思考区/来源**：主功能只抓正文；思考区/搜索来源在**归档层**（`/api/archive/*`）单独抓，不混入正文
+- **运维查绑定**：Web 管理台 `/api/sessions`（列会话池 token/平台/模式/cid），不进 MCP 工具面
 - **健壮性**：配错 selector / 掉登录 / 验证码 → 明确抛错（错误码契约，不静默兜底）；
   `SESSION_LOST` 自动解绑；平台冷却；事件驱动等待（少猜时间）
 - **反指纹**：真 profile + 系统 Chrome + 真桌面（不下载浏览器）；
@@ -124,7 +123,8 @@ cd web && pnpm install && pnpm build && cd ..
 3. `webchat(prompt="...", token="<上一步的token>")` —— 提问；**整个对话复用同一个 token**
    （重新握手 = 新会话 = 上下文重来）
 
-需要结构化返回时用 `webchat_detailed`（`{answer, conversation_id, platform, model}`）。
+下游只面对 3 个工具：`list_web_llms`（选平台）→ `aiweb2mcp_handshake`（拿 token）→ `webchat`（提问）。
+模型/选项由控制台配、握手时冻结进会话，下游不感知；运维查绑定/清会话走 Web 管理台 `/api/sessions`，不进 MCP 工具面。
 
 ## web 主导写代码（skill）
 

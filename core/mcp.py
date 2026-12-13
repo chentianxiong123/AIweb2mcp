@@ -198,43 +198,6 @@ async def webchat(prompt: str, ctx: Context, token: str = "") -> str:
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
-    """同 webchat，但结构化返回：答案 + 会话标识（续接/归档用）。
-
-    返回 `{"answer", "conversation_id", "platform", "model"}`；失败时返回 `{"error": ...}`。
-    token 复用规则同 webchat。
-
-    Returns:
-        JSON：{answer, conversation_id, platform, model}
-    """
-    if not token:
-        return NEED_TOKEN
-
-    from core.sessions import pool
-    from core.scheduler import scheduler
-
-    platform, model = pool.binding(token)
-    if not platform:
-        return error_json("NOT_BOUND", "token 没有绑定，请重新握手")
-    opts = _bound_options(pool, token, platform)
-    if isinstance(opts, str):
-        return opts
-    if scheduler.cooldown.is_cooling(platform):
-        remain = scheduler.cooldown.status().get(platform, {}).get("remain", 0)
-        return error_json("PLATFORM_COOLDOWN", f"上游冷却中，剩约{int(remain)}秒")
-
-    r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
-                            timeout=get_timeout())
-    return json.dumps({
-        "answer": r["answer"],
-        "conversation_id": r.get("conversation_id", ""),
-        "platform": r.get("platform", ""),
-        "model": r.get("model", ""),
-    }, ensure_ascii=False, indent=2)
-
-
-@mcp.tool()
-@mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
     """列出已启用的上游（**只供应商**：key/name/desc）。
 
@@ -286,22 +249,7 @@ def _default_options(platform: str) -> dict | str:
     return out
 
 
-@mcp.tool()
-@mcp_error_contract
-async def aiweb2mcp_list_tokens(ctx: Context) -> str:
-    """列出当前所有已绑定的 token（平台/模式/会话，运维排查用）。
-    """
-    from core.sessions import pool
-    items = []
-    for it in pool.list():
-        items.append({
-            "token": it.get("key", ""),
-            "platform": it.get("platform", ""),
-            "model": it.get("model", ""),
-            "cid": it.get("cid", ""),
-            "last_used": it.get("last_used", 0),
-        })
-    return json.dumps(items, ensure_ascii=False, indent=2)
+def run_http(host: str, port: int) -> None:
     """以 Streamable HTTP 运行（跨机多下游、单 server 多下游）。"""
     import anyio
     import uvicorn

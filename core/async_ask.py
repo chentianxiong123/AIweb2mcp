@@ -89,7 +89,7 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 entry = sessions.pool.get(consumer) or {}
                 client_name = entry.get("client_name", "")  # 握手自报名（任务记录展示用）
                 if entry:
-                    sessions.pool.touch(consumer)  # 每次使用刷新 last_used（list_tokens 排序依赖）
+                    sessions.pool.touch(consumer)  # 每次使用刷新 last_used（管理台 /api/sessions 排序依赖）
                 cid = entry.get("cid") or ""
                 if entry.get("url"):
                     await drv.goto_session(entry["url"])

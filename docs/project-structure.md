@@ -94,8 +94,8 @@ mcp.webchat(prompt, token)
    → wait_answer（Observer+Promise，密码；验证码事件）
    → get_thinking / get_sources（配了才抓，抓不到抛错）
    → tasks.record_call（记账 + 日志）
-   → sessions.bind（cid/url/title/rounds/tokens_*）
- → 返回 answer（webchat_detailed 额外返回 thinking/sources）
+   → sessions.bind（cid/url/title）
+ → 返回 answer（webchat 唯一提问工具；结构化/思考区/来源在归档层）
 ```
 
 ## 设计不变量（别破坏）

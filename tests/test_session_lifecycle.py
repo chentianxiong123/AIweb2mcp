@@ -2,11 +2,10 @@
 
 覆盖：
 1. 会话池 bind 快照在「续接复 bind」时不被覆盖（老会话无快照 → 补冻结一次后定死）。
-2. list_tokens（mcp 工具层）输出排序与字段（monkeypatch 全局池，不碰真实 sessions.json）。
-3. SessionLostError 路径：pool.delete 后 binding 清空、get 返回 None。
-4. session_alive 纯逻辑：无消息区选择器 → 恒 True；有选择器时 mock 消息区空/非空。
-5. clear_tasks 的 filtered 多筛选叠加命中正确性。
-6. estimate_tokens 边界：空 / 纯中文 / 纯英文 / 中英混合 / 标点 / 思考 stages。
+2. SessionLostError 路径：pool.delete 后 binding 清空、get 返回 None。
+3. session_alive 纯逻辑：无消息区选择器 → 恒 True；有选择器时 mock 消息区空/非空。
+4. clear_tasks 的 filtered 多筛选叠加命中正确性。
+5. estimate_tokens 边界：空 / 纯中文 / 纯英文 / 中英混合 / 标点 / 思考 stages。
 """
 
 from __future__ import annotations
@@ -45,33 +44,6 @@ def test_old_session_snapshot_none_when_never_bound(tmp_path) -> None:
     p = sm.SessionPool(tmp_path / "sessions.json")
     assert p.options_snapshot("never") is None
     assert p.binding("never") == ("", "")
-
-
-# ---------------------------------------------------------------- 2. list_tokens 工具层
-
-def test_list_tokens_shape_and_order(monkeypatch) -> None:
-    """list_tokens：全局池被 monkeypatch 成 tmp 池（不碰真实 sessions.json），
-    输出按 last_used 倒序、字段齐全。"""
-    tmp_pool = sm.SessionPool(_tmp_sessions())
-    sm.pool = tmp_pool  # mcp 里是 `from core.sessions import pool`（引用全局名）
-    try:
-        tmp_pool.bind("tok-a", "metaso", "深入", count=False, options={"搜索范围": "全网"})
-        time.sleep(0.01)
-        tmp_pool.bind("tok-b", "sensetime", "Pro", count=False)
-        import core.mcp as mcp
-        import json
-
-        # mcp_error_contract 装饰后仍是 async 函数 → asyncio.run 执行
-        import asyncio
-        out = json.loads(asyncio.run(mcp.aiweb2mcp_list_tokens(_ctx())))
-        assert [x["token"] for x in out] == ["tok-b", "tok-a"]  # 最近用在前
-        got = next(x for x in out if x["token"] == "tok-a")
-        assert got["platform"] == "metaso" and got["model"] == "深入"
-        assert "cid" in got and "last_used" in got
-    finally:
-        # 还原全局池，不污染其它测试（mcp 内部 `from core.sessions import pool` 读的是
-        # core.sessions.pool 模块属性，这里必须设回去）
-        sm.pool = sm.SessionPool(sm.SESSIONS_FILE)
 
 
 # ---------------------------------------------------------------- 3. 失效清理
@@ -252,11 +224,6 @@ def _tmp_sessions():
     import tempfile
     from pathlib import Path
     return Path(tempfile.mktemp(suffix=".json"))
-
-
-def _ctx() -> object:
-    """mcp Context 桩（list_tokens 只用到 .session_id 之类？实际没用 ctx 字段 → 空桩）。"""
-    return MagicMock()
 
 
 def _prov_no_msgsel():

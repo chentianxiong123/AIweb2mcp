@@ -112,8 +112,9 @@ async def mcp_flow() -> None:
             tools = await s.list_tools()
             names = {t.name for t in tools.tools}
             assert "webchat" in names, f"webchat 工具缺失: {names}"
-            assert "webchat_detailed" in names, f"webchat_detailed 工具缺失: {names}"
-            assert "web_search" not in names, f"web_search 应已删除: {names}"
+            assert "aiweb2mcp_unbind" not in names, f"unbind 应已删除: {names}"
+            assert "webchat_detailed" not in names, f"webchat_detailed 应已删除: {names}"
+            assert "aiweb2mcp_list_tokens" not in names, f"list_tokens 应已删除: {names}"
             assert "web_search" not in names, f"web_search 应已删除: {names}"
             assert "web_research" not in names, f"web_research 应已删除: {names}"
             print("① 工具:", sorted(names))
@@ -173,31 +174,18 @@ async def mcp_flow() -> None:
             assert "[模式：深度思考]" in a1, f"应带模式标签: {a1!r}"
             print("⑥ 第一轮:", a1[:60])
 
-            # ---- 结构化接口：webchat_detailed 返回答案 + 会话标识 ----
-            # 主功能只抓正文：thinking/sources 已随嗅探移出主功能（归档功能另做）
-            det = json.loads(txt(await s.call_tool(
-                "webchat_detailed", {"prompt": "结构化测试", "token": token})))
-            assert det["answer"], det
-            assert det["platform"] == "deepseek" and det["model"] == "深度思考", det
-            assert "thinking" not in det and "sources" not in det, det
-            print("⑥b 结构化接口 ✓ 只含正文与会话标识")
-
-            # ---- 第二轮：续接同一会话 ----
+            # ---- 续接第二轮（webchat 唯一提问工具；detailed/list_tokens 已删）----
             a2 = txt(await s.call_tool("webchat",
                                        {"prompt": "香蕉是什么", "token": token}))
             assert "mock回答：香蕉是什么" in a2, f"第二轮回答不对: {a2!r}"
             print("⑦ 第二轮:", a2[:60])
 
-            # ---- 会话已填充 cid+url ----
+            # ---- 会话已填充 cid+url（/api/sessions 运维端点查，非 MCP 工具）----
             sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
             mine = [x for x in sp if x.get("consumer") == token]
             s1 = mine[0]
             assert s1.get("cid") and s1.get("url"), f"会话没填: {s1}"
-            assert s1["rounds"] >= 2, f"会话轮数应 ≥2: {s1}"
-            assert s1["tokens_in"] > 0 and s1["tokens_out"] > 0, f"会话累计账为空: {s1}"
-            assert s1["title"], f"会话标题没生成: {s1}"
-            print(f"⑧ 会话续接 ✓ cid={s1['cid']} rounds={s1['rounds']} "
-                  f"tokens={s1['tokens_in']}/{s1['tokens_out']} title={s1['title']!r}")
+            print(f"⑧ 会话续接 ✓ cid={s1['cid']}")
 
             # ---- 换 token = 换会话（新绑定，旧绑定保留）----
             h2 = txt(await s.call_tool("aiweb2mcp_handshake",
