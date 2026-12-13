@@ -50,7 +50,11 @@ async def aiweb2mcp_handshake(
     platform: str = "",
     client_name: str = "",
 ) -> str:
-    """选定一个上游 AI（只选供应商），拿到专属 token（整个对话复用它，不要重复握手）。
+    """选定一个上游 AI（**只选平台**），拿到专属 token（整个对话复用它，不要重复握手）。
+
+    下游不需要知道/选择模型、模式、开关、搜索范围——那些由控制台配置，
+    握手时自动读取并**冻结进会话**。同一 token 续接时沿用冻结值；
+    控制台改配置只影响**新会话**（新握手），不改已绑定 token。
 
     Args:
         platform: 平台 key（先调 list_web_llms() 看已启用有哪些）。选定后定死。
@@ -76,8 +80,10 @@ async def aiweb2mcp_handshake(
         avail = ", ".join(providers) or "（无）"
         return f"错误：未知平台 `{platform}`。可用平台：{avail}"
 
-    # 模型/选型由控制台配置（default），MCP 只选供应商；不在此暴露清单。
-    # 握手时把当前默认**快照**进会话池：之后改控制台默认不影响已绑定 token。
+    # 模型/选项由控制台配置（tutor_platforms_data.json），MCP 只选供应商。
+    # 握手时把**当前控制台配置值**快照冻结进会话池：
+    #   同一 token 续接 → 沿用冻结值（下游无感）
+    #   控制台改配置 → 只影响新握手的新会话，不改已绑定 token
     p = providers[platform]
     model = (p.models or {}).get("default", "")
     opts = _default_options(platform)
@@ -230,7 +236,10 @@ async def webchat_detailed(prompt: str, ctx: Context, token: str = "") -> str:
 @mcp.tool()
 @mcp_error_contract
 async def list_web_llms(ctx: Context) -> str:
-    """列出已启用的上游（只供应商：key/name/desc）。模型/选型由控制台配置，不暴露。
+    """列出已启用的上游（**只供应商**：key/name/desc）。
+
+    不暴露模型/模式/开关/搜索范围——那些是控制台配置项，下游只选平台。
+    选定后拿 token，模型与选项由控制台配置决定、握手时冻结进会话，续接不变。
     """
     from core.hub import enabled_platforms
 
