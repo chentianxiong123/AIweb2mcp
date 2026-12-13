@@ -39,8 +39,8 @@
 
 ## 核心能力
 
-- **MCP 工具（6 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
-  / `aiweb2mcp_unbind` / `aiweb2mcp_list_tokens`
+- **MCP 工具（5 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat` / `webchat_detailed`
+  / `aiweb2mcp_list_tokens`
 - **握手定死上游**：一个 token = 一个 (平台, 模式) = 一个持久会话，终身复用
 - **模型/选型由控制台配，MCP 只选供应商**：`list_web_llms` 只返回平台；模型/选型的
   `list`/`default`/`maintained` 在控制台配（禁用项 = 未维护，选中会报错，不静默跑偏）

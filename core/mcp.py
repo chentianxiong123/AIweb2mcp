@@ -288,24 +288,6 @@ def _default_options(platform: str) -> dict | str:
 
 @mcp.tool()
 @mcp_error_contract
-async def aiweb2mcp_unbind(ctx: Context, token: str = "") -> str:
-    """解绑（释放）一个 token：删掉它在会话池里的绑定，释放上游会话。
-
-    Args:
-        token: 要解绑的 token（握手拿到的那个）。
-    """
-    if not token:
-        return NEED_TOKEN
-    from core.sessions import pool
-    removed = pool.delete(token)
-    if removed:
-        return json.dumps({"ok": True, "token": token,
-                           "message": "已解绑，该 token 不再占用上游会话"}, ensure_ascii=False)
-    return error_json("NOT_BOUND", "这个 token 没有绑定（可能已解绑/不存在），无需再解绑。")
-
-
-@mcp.tool()
-@mcp_error_contract
 async def aiweb2mcp_list_tokens(ctx: Context) -> str:
     """列出当前所有已绑定的 token（平台/模式/会话，运维排查用）。
     """
