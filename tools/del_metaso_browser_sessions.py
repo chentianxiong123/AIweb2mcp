@@ -5,9 +5,9 @@
   → 条目消失。删一条后列表前移，重新定位首条。
 
 用法:
-  ./venv/bin/python scripts/del_metaso_browser_sessions.py all        # 全删
-  ./venv/bin/python scripts/del_metaso_browser_sessions.py 诺贝尔      # 只删标题含「诺贝尔」的
-  ./venv/bin/python scripts/del_metaso_browser_sessions.py --dry      # 只列出不删
+  ./venv/bin/python tools/del_metaso_browser_sessions.py all        # 全删
+  ./venv/bin/python tools/del_metaso_browser_sessions.py 诺贝尔      # 只删标题含「诺贝尔」的
+  ./venv/bin/python tools/del_metaso_browser_sessions.py --dry      # 只列出不删
 """
 import sys
 sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
