@@ -184,12 +184,15 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
     from core.sessions import pool
     from core.scheduler import scheduler
 
-    # ---- 源码打包：下游传内容 → 服务端合并成一个 txt，临时落盘，用完销毁 ----
+    # ---- 源码打包：下游传内容 → 服务端合并成一个 txt（**不落盘**，内存 FilePayload 直传）----
     bundler = None
+    file_payload = None
     if files:
         from core.bundler import stage_from_dicts
         bundler = stage_from_dicts(files)
-        file = str(bundler.write_temp())
+        # 合并成内存 bytes，直接作为 Playwright FilePayload（不落盘、无需临时文件）
+        file_payload = {"name": "bundle.txt", "mime": "text/plain",
+                       "buffer": bundler.merge().encode("utf-8")}
 
     platform, model = pool.binding(token)
     if not platform:
@@ -216,9 +219,10 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
 
     try:
         r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
-                                timeout=get_timeout(), file=file)
+                                timeout=get_timeout(), file=file,
+                                file_payload=file_payload)
     finally:
-        # 打包内容用完即毁：临时文件 unlink + 内存区清空（不落盘、不留残余）
+        # 打包内容用完即毁：内存区清空（不落盘，无临时文件需删）
         if bundler:
             bundler.destroy()
     return r["answer"]

@@ -56,13 +56,15 @@ async def _open_ready_async(page, provider) -> None:
             pass
 
 
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", options: dict | None = None, timeout: float = 90.0, file: str = "") -> dict:
+async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", options: dict | None = None, timeout: float = 90.0, file: str = "", file_payload: dict | None = None) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
     consumer 为下游身份（token），绑定持久会话：一个 token = 一个上游会话。
     model 为平台模型/模式（如秘塔 简洁/深入），握手时定死。
     file 为可选本地文件路径（如 .txt/.pdf/.md），提问前上传到平台输入区；
     文件类型受平台白名单限制（不在白名单会明确报 UploadError）。
+    file_payload 为可选**内存上传** {"name", "buffer", "mime"}（不落盘，Playwright
+    FilePayload），与 file 互斥：传了 file_payload 就用内存上传（源码打包场景）。
     返回 {"answer", "conversation_id", "platform"}。
 
     **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
@@ -124,7 +126,12 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # set_options 自身状态感知+验证：已是目标态不点、需要才点，幂等安全。
                 await drv.set_options(options)
                 # 可选文件：提问前上传到平台输入区（平台白名单限制，失败明确报错）
-                if file:
+                if file_payload:
+                    # 内存上传（不落盘）：Playwright 原生接受 FilePayload {name,mimeType,buffer}
+                    await drv.upload_payload(
+                        file_payload["name"], file_payload["buffer"],
+                        file_payload.get("mime", "text/plain"))
+                elif file:
                     await drv.upload_file(file)
                 # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
                 await drv.send(prompt)

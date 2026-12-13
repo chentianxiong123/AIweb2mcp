@@ -21,7 +21,7 @@ webchat(
 - **语言不限**：任何文本源码（.py/.ts/.go/.rs/...）都能打包，服务端按文本合并
 - **与 `file` 互斥**：传了 `files` 就忽略 `file`
 
-## 服务端流程
+## 服务端流程（**不落盘**，内存 FilePayload 直传）
 
 ```
 files=[{name, b64}, ...]
@@ -29,12 +29,18 @@ files=[{name, b64}, ...]
    ├─ 1. 内存区暂存（core/bundler.Bundler._staged，不落盘）
    ├─ 2. base64 解码 + 校验（目录穿越/重复名/超限 → BundlerError）
    ├─ 3. 合并成一个 txt：===== 相对/路径 ===== 头 + 内容
-   ├─ 4. 临时落盘 /tmp/aiweb2mcp_bundler_*.txt（Playwright set_files 只吃真实路径）
-   ├─ 5. upload_file(临时 txt) → 发 prompt → 拿回答
-   └─ 6. finally：destroy()（unlink 临时文件 + 清空内存区）
+   ├─ 4. 编码成 bytes → Playwright **FilePayload** {name, mimeType, buffer}（内存，不落盘）
+   ├─ 5. upload_payload() → 上传给平台 → 发 prompt → 拿回答
+   └─ 6. finally：destroy()（清空内存区；无临时文件需删）
 ```
 
-**为什么内存区还要临时落盘**：Playwright 的 `set_files`/`set_input_files` **只接受真实文件路径**，不接受内存内容。所以"内存区"是逻辑暂存（不落盘），但合并后最后一步必须临时落盘一个 txt 给 Playwright，用完 `unlink`。这一步躲不掉。
+**不落盘为什么可行**：Playwright 的 `set_files`/`set_input_files` **原生接受 FilePayload**
+`{name, mimeType, buffer}`（bytes），所以完全不需要临时文件——buffer 直接进浏览器。
+已实测商汤（file chooser 模式）走 `chooser.set_files(FilePayload)` 成功，跑前跑后
+`/tmp` 零残留。
+
+> 备用回退：`Bundler.write_temp()` 仍保留（合并结果临时落盘给 Playwright），
+> 万一某平台 FilePayload 不被接受可回退路径模式；但**主路径是不落盘**。
 
 ## 失败语义（明确报错，不静默）
 

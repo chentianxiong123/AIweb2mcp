@@ -208,3 +208,61 @@ def test_upload_chooser_not_raised_raises() -> None:
     import asyncio
 
     asyncio.run(_test_chooser_not_raised_impl())
+
+
+# ---------------------------------------------------------------- 内存上传（upload_payload，不落盘）
+
+async def _test_payload_static_impl() -> None:
+    """静态 file input + FilePayload buffer：set_input_files 收到 {name,mimeType,buffer}。"""
+    page, locs = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=1)
+    prov = _provider()
+    drv = AsyncWebDriver(page, prov)
+    payload = {"name": "bundle.txt", "mimeType": "text/plain", "buffer": b"hello"}
+    await drv.upload_payload("bundle.txt", b"hello")
+    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once_with(payload)
+    # 不走上传框点击
+    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
+
+
+def test_upload_payload_static() -> None:
+    import asyncio
+
+    asyncio.run(_test_payload_static_impl())
+
+
+async def _test_payload_chooser_impl() -> None:
+    """file chooser 模式 + FilePayload buffer：chooser.set_files 收到 {name,mimeType,buffer}。"""
+    page, locs = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider()
+    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
+    chooser = AsyncMock()
+    chooser.set_files = AsyncMock()
+
+    class _FC:
+        def __init__(self):
+            self._val = chooser
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        @property
+        async def value(self):
+            return self._val
+
+    page.expect_file_chooser = MagicMock(return_value=_FC())
+    drv = AsyncWebDriver(page, prov)
+    payload = {"name": "bundle.txt", "mimeType": "text/plain", "buffer": b"hi"}
+    await drv.upload_payload("bundle.txt", b"hi")
+    page.locator(prov.upload_box_selector).first.click.assert_awaited_once()
+    chooser.set_files.assert_awaited_once_with(payload)
+
+
+def test_upload_payload_chooser() -> None:
+    import asyncio
+
+    asyncio.run(_test_payload_chooser_impl())
