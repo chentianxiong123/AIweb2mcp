@@ -729,13 +729,15 @@ class SenseTimeDriver(AsyncWebDriver):
     async def _click_title(self, title: str) -> bool:
         """点侧边栏标题匹配的项；等生成信号消失（事件驱动）。
 
-        侧边栏是虚拟滚动：目标标题可能因刷新/滚动未渲染出来，需等它出现
-        （事件驱动：轮询标题列表，最多 ~8s）。
+        匹配规则：**侧边栏标题是完整 prompt 的前缀截断**（商汤把长标题裁成 ~21 字），
+        所以用 `title.startswith(txt)` 而非精确 `==`——完整 prompt 以侧边栏截断标题开头即命中。
+        侧边栏是虚拟滚动：目标标题可能因刷新/滚动未渲染出来，需等它出现（事件驱动）。
         """
         await self._ensure_side_open()
         for _ in range(8):
             titles = await self._visible_titles()
-            if title in titles:
+            # 前缀匹配：侧边栏标题（截断）是完整 prompt 的开头
+            if any(title.startswith(t) or t in title for t in titles if t):
                 break
             await asyncio.sleep(1.0)
         items = self.page.locator(self._HIST)
@@ -748,7 +750,8 @@ class SenseTimeDriver(AsyncWebDriver):
                 txt = (await el.inner_text()).strip()
             except Exception:  # noqa: BLE001
                 continue
-            if txt == title:
+            # 前缀匹配（侧边栏截断标题 → 完整 prompt 以它开头）
+            if txt and (title.startswith(txt) or txt in title):
                 await el.click()
                 try:
                     await self.page.wait_for_selector(self._STOP, state="hidden",

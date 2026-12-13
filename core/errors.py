@@ -57,13 +57,62 @@ def mcp_error_contract(fn: Callable[..., Awaitable[str]]) -> Callable[..., Await
 
     已知异常 → 稳定码；未知异常 → INTERNAL_ERROR（**保留原消息**，不静默吞——
     用户「失败要明确」的要求：错误仍然显式返回，只是多带一个稳定 code）。
+
+    **同时落详细调用日志**（data/logs/mcp_calls.log）：每个工具调用记
+    工具名 + 参数摘要 + 结果码 + 异常栈。排查 INTERNAL_ERROR 直接 grep 这里，
+    不用复现。
     """
+    import json
+    import logging
+    import traceback
+
+    # 模块级 logger（lazy 初始化，避免 import 时建文件）
+    logger = logging.getLogger(f"aiweb2mcp.mcp.{fn.__name__}")
+    if not logger.handlers:  # 每个工具一个 handler，写同一文件
+        from core.config import LOGS_DIR
+        LOGS_DIR.mkdir(parents=True, exist_ok=True)
+        fh = logging.FileHandler(LOGS_DIR / "mcp_calls.log", encoding="utf-8")
+        fh.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
+        logger.addHandler(fh)
+        logger.setLevel(logging.INFO)
+        logger.propagate = False  # 不往 root 冒泡（避免刷屏控制台）
+
+    def _args_digest(args, kwargs) -> str:
+        """参数摘要：隐藏 ctx、token/prompt 截断，只留定位用信息。"""
+        parts = []
+        for a in args[1:]:  # 跳过 ctx
+            if isinstance(a, str):
+                parts.append(a[:40])
+            else:
+                parts.append(repr(a)[:40])
+        for k, v in kwargs.items():
+            if k in ("prompt", "token"):
+                parts.append(f"{k}={str(v)[:30]}")
+            else:
+                parts.append(f"{k}={str(v)[:20]}")
+        return " ".join(parts) or "(no args)"
+
     @functools.wraps(fn)
     async def wrapper(*args, **kwargs):
+        digest = _args_digest(args, kwargs)
         try:
-            return await fn(*args, **kwargs)
+            result = await fn(*args, **kwargs)
+            # 结果码：成功 / 错误 JSON
+            code = "OK"
+            if isinstance(result, str):
+                s = result.strip()
+                if s.startswith("{") and "\"error\"" in s[:40]:
+                    try:
+                        code = json.loads(s).get("error", "ERR")
+                    except Exception:
+                        code = "ERR"
+            logger.info("CALL %s [%s] -> %s", fn.__name__, digest, code)
+            return result
         except Exception as exc:  # noqa: BLE001 - 统一转错误码契约
             code = _code_for(exc)
+            tb = traceback.format_exc()
+            logger.error("EXC %s [%s] %s: %s\n%s", fn.__name__, digest,
+                         type(exc).__name__, str(exc)[:200], tb)
             msg = str(exc) or exc.__class__.__name__
             return error_json(code, msg)
 
