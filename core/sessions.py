@@ -13,7 +13,7 @@
     - cid      : 上游会话 id（从 URL 提取）
     - url      : 上游会话真实 URL（续接直接 goto，不靠模板反推）
     - title    : 会话标题/简介（从首轮提问生成，可编辑）
-    - calls    : 成功 bind 次数
+    - calls    : 该 token 成功提问次数（每次 webchat 命中 +1；list_tokens 排序/展示用）
 
     用量（token）统计**不在会话表里**——已迁到归档（core/archive.py），
     归档落盘时按 platform 累加，运行时零记账。
@@ -135,9 +135,11 @@ class SessionPool:
             return len(self._m)
 
     def touch(self, consumer: str) -> None:
+        """一次 webchat 提问命中已有 token 时调用：刷新 last_used + 累加提问次数 calls。"""
         with self._lock:
             if consumer in self._m:
                 self._m[consumer]["last_used"] = time.time()
+                self._m[consumer]["calls"] = self._m[consumer].get("calls", 0) + 1
                 self._save()
 
 
