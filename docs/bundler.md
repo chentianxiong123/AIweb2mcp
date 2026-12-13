@@ -1,0 +1,70 @@
+# 源码打包成 txt（服务端合并，下游屏蔽）
+
+> 2026-12 | `core/bundler.py` | `webchat(files=[...])`
+
+下游 agent 想让人工分析它引用的源码，但**网页平台只吃 `.txt`/`.pdf`/`.doc`，不吃 `.py`/`.ts`**。本模块让下游**只传文件内容**，服务端合并成一个 txt 上传——下游完全不感知打包/白名单/平台限制。
+
+## 下游用法（只需一个 MCP 调用）
+
+```python
+webchat(
+    prompt="分析这两个文件的实现",
+    token="...",
+    files=[
+        {"name": "src/a.py", "b64": "<base64内容>"},
+        {"name": "src/b.ts", "b64": "<base64内容>"},
+    ],
+)
+```
+
+- **只传内容，不传路径**：不依赖"下游和服务端同机"（跨机可用，比路径方案通用）
+- **语言不限**：任何文本源码（.py/.ts/.go/.rs/...）都能打包，服务端按文本合并
+- **与 `file` 互斥**：传了 `files` 就忽略 `file`
+
+## 服务端流程
+
+```
+files=[{name, b64}, ...]
+   │
+   ├─ 1. 内存区暂存（core/bundler.Bundler._staged，不落盘）
+   ├─ 2. base64 解码 + 校验（目录穿越/重复名/超限 → BundlerError）
+   ├─ 3. 合并成一个 txt：===== 相对/路径 ===== 头 + 内容
+   ├─ 4. 临时落盘 /tmp/aiweb2mcp_bundler_*.txt（Playwright set_files 只吃真实路径）
+   ├─ 5. upload_file(临时 txt) → 发 prompt → 拿回答
+   └─ 6. finally：destroy()（unlink 临时文件 + 清空内存区）
+```
+
+**为什么内存区还要临时落盘**：Playwright 的 `set_files`/`set_input_files` **只接受真实文件路径**，不接受内存内容。所以"内存区"是逻辑暂存（不落盘），但合并后最后一步必须临时落盘一个 txt 给 Playwright，用完 `unlink`。这一步躲不掉。
+
+## 失败语义（明确报错，不静默）
+
+| 情况 | 错误码 | 说明 |
+|---|---|---|
+| 文件名为空 / base64 解码失败 | `BUNDLE_FAILED` | 明确抛 BundlerError |
+| 目录穿越（`../`） | `BUNDLE_FAILED` | 防读敏感文件 |
+| 重复文件名 | `BUNDLE_FAILED` | 去重冲突 |
+| 单文件超限（默认 2MB） | `BUNDLE_FAILED` | base64 膨胀 33%，MCP 消息体积约束 |
+| 总量超限（默认 25MB） | `BUNDLE_FAILED` | 平台文档上传上限内（秘塔 30M） |
+| 文件数超限（默认 50） | `BUNDLE_FAILED` | 平台单次 50 文档 |
+| 上传失败 | `UPLOAD_FAILED` | 复用 file chooser 上传链路 |
+
+## 边界
+
+- **base64 膨胀 33%**：1MB 源码 → 1.33MB 字符串。单文件建议 < 2MB、总量 < 5MB（MCP streamable HTTP 请求体约束）
+- **只收文本**：不做二进制过滤（按内容合并）；下游传什么合并什么，平台白名单兜底（非白名单 → `UPLOAD_FAILED`）
+- **销毁保证**：`destroy()` 在 `finally` 调用（幂等），异常也不留临时文件/内存残余
+
+## 测试
+
+`tests/test_bundler.py` 14 例：
+- 合并成 txt（带 `=====` 头、顺序）
+- base64 失败/空名/目录穿越/重复名 → BundlerError
+- 单文件/总量/文件数超限 → BundlerError
+- 临时落盘 + 销毁（unlink + 清空、幂等）
+- `stage_from_dicts` 从 MCP 参数构造、`digest` 稳定
+
+## 真实验证（商汤 test 会话）
+
+`webchat(files=[{name:demo/a.py, b64}, {name:demo/b.ts, b64}])`：
+- 返回 `a.py 里定义的函数名是 hello，b.ts 导出的常量值是 42` ✅
+- 下游只传内容，服务端合并上传，用完销毁
