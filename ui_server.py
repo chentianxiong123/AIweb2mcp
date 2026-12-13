@@ -22,9 +22,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import ask
-from core import archive as tutor_archive
+from core import archive
 from core import cookies
-from core import login as tutor_login
+from core import login
 from core.login_gate import login_active
 from core import sessions
 from core import tasks
@@ -517,7 +517,7 @@ def api_login_start(key: str, mode: str = "login") -> dict:
         )
     if login_active():
         raise HTTPException(status_code=409, detail="登录窗口已开着。")
-    return tutor_login.start_login(key, mode)
+    return login.start_login(key, mode)
 
 
 @app.post("/api/login/check")
@@ -773,11 +773,11 @@ def api_archive_platforms() -> dict:
     mock 平台（key 以 mock 开头）懒注册——遍历配置里的平台，mock 开头的
     触发 get_adapter 注册，这样归档面板能选到它们（不碰真上游）。
     """
-    plats = list(tutor_archive.supported_platforms())
+    plats = list(archive.supported_platforms())
     for key in load_providers():
         if key.startswith("mock"):
             try:
-                tutor_archive.get_adapter(key)  # 触发懒注册
+                archive.get_adapter(key)  # 触发懒注册
                 if key not in plats:
                     plats.append(key)
             except Exception:
@@ -793,7 +793,7 @@ async def api_archive_start(req: ArchiveStartReq) -> dict:
     """
     from core.task_gate import TaskGateError
     try:
-        return tutor_archive.archive_start(req.platform, req.limit)
+        return archive.archive_start(req.platform, req.limit)
     except TaskGateError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except (KeyError, ValueError) as e:
@@ -803,19 +803,19 @@ async def api_archive_start(req: ArchiveStartReq) -> dict:
 @app.get("/api/archive/status")
 def api_archive_status(job_id: str = "") -> dict:
     """归档进度。"""
-    return tutor_archive.archive_status(job_id)
+    return archive.archive_status(job_id)
 
 
 @app.get("/api/archive/records")
 def api_archive_records(platform: str = "", limit: int = 200, q: str = "") -> list[dict]:
     """归档记录列表（最新在前）。"""
-    return tutor_archive.read_records(platform=platform or None, limit=limit, query=q)
+    return archive.read_records(platform=platform or None, limit=limit, query=q)
 
 
 @app.get("/api/archive/export")
 def api_archive_export(platform: str = "", format: str = "jsonl") -> str:
     """导出归档（jsonl / json）。"""
-    return tutor_archive.archive_export(platform=platform, fmt=format)
+    return archive.archive_export(platform=platform, fmt=format)
 
 
 @app.get("/favicon.svg", include_in_schema=False)
