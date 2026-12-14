@@ -431,6 +431,8 @@ class AsyncWebDriver:
         if not f.is_file():
             raise UploadError(f"文件不存在: {path!r}")
         abs_path = str(f.resolve())
+        # 先清空旧附件（防堆叠），再上传新文件
+        await self._clear_uploads()
 
         mode, target = await self._choose_upload_target()
         if mode == "static":
@@ -456,6 +458,38 @@ class AsyncWebDriver:
         import pathlib
         await self._wait_upload_ready(pathlib.Path(abs_path).stem)
 
+    async def _clear_uploads(self) -> None:
+        """上传前清空输入区已有附件（防堆叠）。
+
+        商汤附件是 React 状态（PopUser_file-list），直接操作 DOM 无效
+        （React 重新渲染会还原）。唯一可靠方式是**刷新当前会话页**
+        （React 重新初始化，文件列表清空）。
+        - 有 FileDisplay chip 的平台（商汤）：刷新当前会话 URL，等重新就绪
+        - 无 chip 平台（秘塔等）：直接过（不阻塞）
+        """
+        has_chip = await self.page.evaluate(
+            """() => {
+              return document.querySelectorAll('[class*="FileDisplay_container" i]').length > 0;
+            }"""
+        )
+        if not has_chip:
+            return  # 没有旧附件，不清
+        # 刷新当前会话页，清掉 React 文件列表
+        url = self.page.url
+        if url and not url.startswith("about:"):
+            await self.page.reload(wait_until="domcontentloaded", timeout=30000)
+            # 等页面重新就绪（ready_selector）
+            ready = selector_candidates(self.p.ready_selector)
+            if ready:
+                try:
+                    await self.page.wait_for_selector(
+                        " | ".join(f"{s} >> visible=true" for s in ready),
+                        state="visible", timeout=15000)
+                except Exception:
+                    pass
+            else:
+                await self.page.wait_for_timeout(2000)
+
     async def _wait_upload_ready(self, name: str, timeout: float = 15.0) -> None:
         """事件驱动：等上传文件的 chip 出现（有则等，无则直接过，不阻塞）。
 
@@ -472,6 +506,8 @@ class AsyncWebDriver:
         )
         if not has_chip:
             return  # 该平台无 chip UI，不阻塞
+        # 匹配 stem（不含扩展名）：商汤 chip 显示 "bundle" 而非 "bundle.txt"
+        stem = name.rsplit(".", 1)[0] if "." in name else name
         while _time.monotonic() < deadline:
             found = await self.page.evaluate(
                 """(name) => {
@@ -481,7 +517,7 @@ class AsyncWebDriver:
                   }
                   return false;
                 }""",
-                name,
+                stem,
             )
             if found:
                 return
@@ -496,6 +532,8 @@ class AsyncWebDriver:
         两条路径自动选（同 upload_file），只是传 buffer 而非路径。见 docs/bundler.md。
         """
         payload = {"name": name, "mimeType": mime, "buffer": buffer}
+        # 先清空旧附件（防堆叠），再上传新文件
+        await self._clear_uploads()
         mode, target = await self._choose_upload_target()
         if mode == "static":
             try:
