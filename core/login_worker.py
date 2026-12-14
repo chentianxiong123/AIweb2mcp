@@ -12,7 +12,8 @@ import time
 
 from playwright.sync_api import sync_playwright
 
-from core.browser import BROWSER_ARGS, STEALTH, channel
+from core.browser import STEALTH, channel
+from core.browser_spec import persistent_context_kwargs
 from core.config import get_provider, profile_dir
 from core.lock import ProfileLock
 from core.login_gate import LoginMarker
@@ -38,12 +39,13 @@ def main() -> int:
     try:
         with sync_playwright() as pw:
             ctx = pw.chromium.launch_persistent_context(
-                user_data_dir=ud,
-                channel=channel(),
-                headless=False,  # 登录必须可见
+                **persistent_context_kwargs(
+                    user_data_dir=ud,
+                    channel=channel(),
+                    headless=False,  # 登录必须可见
+                ),
                 handle_sigint=False,
                 handle_sigterm=False,
-                args=BROWSER_ARGS,
             )
             ctx.add_init_script(STEALTH)
             closed = threading.Event()

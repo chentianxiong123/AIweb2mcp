@@ -17,6 +17,11 @@ from core.platform import IS_MACOS
 
 from core.config import Provider, selector_candidates
 from core import sysapi
+from core.sensetime_sidebar import (
+    HIST_ITEM as _SIDEBAR_HIST_ITEM,
+    ensure_side_open as _sidebar_ensure_open,
+    visible_titles as _sidebar_visible_titles,
+)
 from core.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
@@ -919,79 +924,17 @@ class SenseTimeDriver(AsyncWebDriver):
 
     _USER_MSG = '[class*="PopUser_question-text"]'  # 商汤 user 消息（= 会话标题来源）
 
-    _HIST = '[class*="chat-history-item"]'
+    # 选择器唯一定义在 core.sensetime_sidebar；此处只作类级别名供本类引用
+    _HIST = _SIDEBAR_HIST_ITEM
     _STOP = '[class*="Stop_container"], [class*="Stop_mask"], [class*="stop-container" i], [class*="Stop_right"]'
 
     async def _ensure_side_open(self) -> None:
-        """确保侧边栏展开且**历史列表加载完成**（事件驱动，不猜时间）。
-
-        商汤侧边栏**会被前端自动折叠**（会话切换/页面操作后收起），
-        历史列表异步加载 + 虚拟滚动。
-
-        展开按钮**无稳定选择器**（无 aria-label、class 随机），实测位置固定在
-        左上角（x∈[15,35], y∈[60,90]）——按坐标点。点完验证标题出现（事件驱动）；
-        已展开（标题可见）直接返回，不重复点（避免反复切折叠）。
-        """
-        for _ in range(3):
-            try:
-                if await self._has_visible_title():
-                    return
-            except Exception:  # noqa: BLE001
-                pass
-            # 侧边栏折叠 → 按坐标点左上角展开按钮（无稳定选择器，实测固定位置）
-            for cx, cy in ((33, 89), (25, 74), (20, 74)):
-                try:
-                    await self.page.mouse.click(cx, cy)
-                    break
-                except Exception:  # noqa: BLE001
-                    continue
-            # 等历史加载完成（可见标题出现），最多 ~12s
-            for _ in range(12):
-                try:
-                    if await self._has_visible_title():
-                        return
-                except Exception:  # noqa: BLE001
-                    pass
-                await asyncio.sleep(1.0)
-
-    async def _has_visible_title(self) -> bool:
-        """侧边栏是否已有可见非空标题（历史加载完成的信号）。"""
-        items = self.page.locator(self._HIST)
-        n = await items.count()
-        for i in range(min(n, 20)):
-            try:
-                el = items.nth(i)
-                if not await el.is_visible():
-                    continue
-                if (await el.inner_text()).strip():
-                    return True
-            except Exception:  # noqa: BLE001
-                continue
-        return False
+        """委托 core.sensetime_sidebar.ensure_side_open（全仓唯一实现）。"""
+        await _sidebar_ensure_open(self.page)
 
     async def _visible_titles(self) -> list[str]:
-        """侧边栏**可见项**的标题，按文本去重（虚拟滚动会重复渲染 + 有占位）。
-
-        只取可见 + 非空 + 去重 → 真实会话列表（标题 = 首条提问）。
-        """
-        await self._ensure_side_open()
-        items = self.page.locator(self._HIST)
-        n = await items.count()
-        out: list[str] = []
-        seen: set[str] = set()
-        for i in range(n):
-            try:
-                el = items.nth(i)
-                if not await el.is_visible():
-                    continue
-                txt = (await el.inner_text()).strip()
-            except Exception:  # noqa: BLE001 - 元素可能已 detach
-                continue
-            if not txt or txt in seen:
-                continue
-            seen.add(txt)
-            out.append(txt)
-        return out
+        """委托 sidebar.visible_titles（展开 + 可见/非空/去重）。"""
+        return await _sidebar_visible_titles(self.page)
 
     async def _click_title(self, title: str) -> bool:
         """点侧边栏标题匹配的项；等生成信号消失（事件驱动）。

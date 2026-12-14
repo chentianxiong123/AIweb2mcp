@@ -15,7 +15,8 @@ from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
-from core.browser import BROWSER_ARGS, STEALTH, channel
+from core.browser import STEALTH, channel
+from core.browser_spec import persistent_context_kwargs
 from core.async_driver import AsyncWebDriver
 from core.config import (
     DATA_DIR,
@@ -127,12 +128,13 @@ class BrowserHub:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
             self._context = await self._pw.chromium.launch_persistent_context(
-                user_data_dir=str(profile_dir()),
-                channel=channel(),
-                headless=get_headless(),
+                **persistent_context_kwargs(
+                    user_data_dir=str(profile_dir()),
+                    channel=channel(),
+                    headless=get_headless(),
+                ),
                 handle_sigint=False,
                 handle_sigterm=False,
-                args=BROWSER_ARGS,
             )
         await self._context.add_init_script(STEALTH)
         # ⚠️ 不关掉 launch_persistent_context 自带的初始 about:blank 页：

@@ -15,6 +15,7 @@ from typing import Iterator
 
 from playwright.sync_api import BrowserContext, sync_playwright
 
+from core.browser_spec import BROWSER_ARGS, persistent_context_kwargs
 from core.config import get_browser, get_cdp_url, get_headless, get_mode, profile_dir
 from core.lock import ProfileLock
 from core.platform import IS_MACOS, IS_WINDOWS
@@ -35,8 +36,10 @@ STEALTH = """() => {
   Object.defineProperty(navigator, 'languages', {get: () => ['zh-CN','zh']});
 }"""
 
-# 额外启动参数（降低自动化特征）
-BROWSER_ARGS = ["--disable-blink-features=AutomationControlled"]
+# 启动参数/窗口尺寸/viewport 的唯一定义在 core.browser_spec（BROWSER_ARGS /
+# persistent_context_kwargs）；此处 re-export 供历史 import 路径兼容，禁止再本地定义。
+__all__ = ["BROWSER_ARGS", "STEALTH", "BrowserSession", "channel",
+           "notify_captcha", "notify_done", "persistent_context_kwargs"]
 
 
 def channel() -> str:
@@ -91,12 +94,13 @@ class BrowserSession:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
             self._cdp = False
             self._context = self._pw.chromium.launch_persistent_context(
-                user_data_dir=str(profile_dir()),
-                channel=channel(),
-                headless=headless,
+                **persistent_context_kwargs(
+                    user_data_dir=str(profile_dir()),
+                    channel=channel(),
+                    headless=headless,
+                ),
                 handle_sigint=False,
                 handle_sigterm=False,
-                args=BROWSER_ARGS,
             )
             self._context.add_init_script(STEALTH)
 

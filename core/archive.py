@@ -28,7 +28,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from core.browser_spec import persistent_context_kwargs
 from core.config import DATA_DIR, get_provider, Provider
+from core.sensetime_sidebar import HIST_CONTENT as _SIDEBAR_CONTENT
+from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_ITEM
+from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
 from core.task_gate import gate, TaskGateError
 
 ARCHIVE_DIR = DATA_DIR / "archive"
@@ -268,7 +272,9 @@ class SenseTimeAdapter(BaseAdapter):
     platform = "sensetime"
     supported = True
     chat_url = "https://chat.sensetime.com/"
-    _HIST_ITEM = '[class*="chat-history-item"]'
+    # 选择器唯一定义在 core.sensetime_sidebar；此处只作类级别名供本类引用
+    _HIST_ITEM = _SIDEBAR_ITEM
+    _HIST_CONTENT = _SIDEBAR_CONTENT
     _MD = '[class*="MarkdownText"]'
     _THINK = '[class*="Thinking_body" i]'   # 深度思考正文容器（实测 2026-12-10）
     _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
@@ -288,13 +294,8 @@ class SenseTimeAdapter(BaseAdapter):
         return self._prov
 
     async def _ensure_side_open(self, page) -> None:
-        for _ in range(3):
-            items = page.locator(self._HIST_ITEM)
-            if await items.count() > 0:
-                return
-            # 坐标点击（商汤左上角展开箭头，实测 x=30,y=68）
-            await page.mouse.click(30, 68)
-            await page.wait_for_timeout(1500)
+        """委托 core.sensetime_sidebar.ensure_side_open（全仓唯一实现）。"""
+        await _sidebar_ensure_open(page)
 
     async def _open_session_by_index(self, page, idx: int) -> str:
         """点第 idx 条 → 拦截 session/info URL 返回 session id（未命中给 ''）。"""
@@ -489,14 +490,15 @@ class SenseTimeAdapter(BaseAdapter):
         stable_rounds = 0
         max_rounds = 25
         while stable_rounds < 5 and max_rounds > 0:
-            titles = await page.evaluate(r"""() => {
+            titles = await page.evaluate(
+                r"""(itemSel, contentSel) => {
               const out = [];
-              document.querySelectorAll('[class*="chat-history-item"]').forEach(el => {
-                const t = el.querySelector('[class*="chat-history-item-content"]');
+              document.querySelectorAll(itemSel).forEach(el => {
+                const t = el.querySelector(contentSel);
                 out.push(t ? t.innerText.trim() : '');
               });
               return out;
-            }""")
+            }""", [self._HIST_ITEM, self._HIST_CONTENT])
             new_found = 0
             for t in titles:
                 if not t or t in seen:
@@ -548,14 +550,15 @@ class SenseTimeAdapter(BaseAdapter):
     async def fetch_session(self, page, sid: str) -> dict:
         """按 sid（title 哈希）定位会话并读 DOM。"""
         await self._ensure_side_open(page)
-        titles = await page.evaluate(r"""() => {
+        titles = await page.evaluate(
+            r"""(itemSel, contentSel) => {
           const out = [];
-          document.querySelectorAll('[class*="chat-history-item"]').forEach(el => {
-            const t = el.querySelector('[class*="chat-history-item-content"]');
+          document.querySelectorAll(itemSel).forEach(el => {
+            const t = el.querySelector(contentSel);
             out.push(t ? t.innerText.trim() : '');
           });
           return out;
-        }""")
+        }""", [self._HIST_ITEM, self._HIST_CONTENT])
         idx = next((i for i, t in enumerate(titles) if self._hash_sid(t) == sid), None)
         if idx is None:
             raise RuntimeError(f"商汤会话 {sid[:12]} 未在侧边栏找到")
@@ -854,10 +857,11 @@ async def _run_job(job: ArchiveJob) -> None:
     pdir = str(profile_dir())
     pw = await async_playwright().start()
     ctx = await pw.chromium.launch_persistent_context(
-        user_data_dir=pdir,
-        headless=get_headless(),
-        channel="chrome" if not get_headless() else None,
-        args=["--no-first-run", "--no-default-browser-check"],
+        **persistent_context_kwargs(
+            user_data_dir=pdir,
+            channel="chrome" if not get_headless() else None,
+            headless=get_headless(),
+        ),
     )
     page = ctx.pages[0] if ctx.pages else await ctx.new_page()
     try:
