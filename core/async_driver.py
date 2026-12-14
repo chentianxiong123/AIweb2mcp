@@ -507,22 +507,37 @@ class AsyncWebDriver:
         if not has_chip:
             return  # 该平台无 chip UI，不阻塞
         # 匹配 stem（不含扩展名）：商汤 chip 显示 "bundle" 而非 "bundle.txt"
+        # **关键**：记录上传前已有的 chip 集合，只认"新出现"的 stem——
+        # 旧堆叠的 chip 不算就绪（防误判：旧 chip 还在 ≠ 新文件进去了）
         stem = name.rsplit(".", 1)[0] if "." in name else name
+        # 上传前已有的 stem 集合（这些不算新出现）
+        pre_existing = await self.page.evaluate(
+            """() => {
+              const out = new Set();
+              document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]').forEach(el => {
+                const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
+                if (t) out.add(t);
+              });
+              return [...out];
+            }"""
+        )
         while _time.monotonic() < deadline:
-            found = await self.page.evaluate(
-                """(name) => {
-                  const els = document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]');
-                  for (const el of els) {
-                    if (el.innerText && el.innerText.includes(name)) return true;
-                  }
-                  return false;
-                }""",
-                stem,
+            cur = await self.page.evaluate(
+                """() => {
+                  const out = [];
+                  document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]').forEach(el => {
+                    const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
+                    if (t) out.push(t);
+                  });
+                  return out;
+                }"""
             )
-            if found:
-                return
+            # 新出现的 chip（不在 pre_existing 里）含 stem 才算就绪
+            for t in cur:
+                if t not in pre_existing and stem in t:
+                    return
             await self.page.wait_for_timeout(500)
-        raise UploadError(f"平台 {self.p.key} 文件 {name!r} 上传后未出现 chip（等待超时）")
+        raise UploadError(f"平台 {self.p.key} 文件 {name!r} 上传后未出现新 chip（等待超时，旧 chip 不算）")
 
     async def upload_payload(self, name: str, buffer: bytes,
                             mime: str = "text/plain") -> None:

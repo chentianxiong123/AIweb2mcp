@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from core.config import DATA_DIR, get_provider, Provider
-from core.task_gate import gate
+from core.task_gate import gate, TaskGateError
 
 ARCHIVE_DIR = DATA_DIR / "archive"
 ERRORS_FILE = ARCHIVE_DIR / "errors.jsonl"
@@ -818,8 +818,16 @@ def archive_start(platform: str, limit: int = 0) -> dict:
 
     闸门在这里获取（同步）：有问答/登录检测在跑 → 直接抛 TaskGateError，
     不排队、不静默等待。
+    **浏览器还在跑 → 拒绝**：归档与浏览器服务互斥，profile 不能共用。
     """
     get_adapter(platform)         # 未适配的平台在这里明确报错
+    # 检测浏览器是否还在跑（profile 冲突）
+    from core.hub import BrowserHub
+    hub = BrowserHub.instance()
+    if hub._alive():
+        raise TaskGateError(
+            "浏览器服务还在跑，请先停服务（释放 profile）再归档。"
+        )
     import uuid
     job_id = uuid.uuid4().hex[:12]
     gate.acquire_archive(job_id)  # 与问答/登录检测互斥
@@ -837,30 +845,41 @@ def archive_start(platform: str, limit: int = 0) -> dict:
 
 
 async def _run_job(job: ArchiveJob) -> None:
-    from core.hub import BrowserHub
-    hub = BrowserHub.instance()
-    # 闸门已在 archive_start 获取（同步拒绝，不排队）；这里只负责释放
+    # 归档用独立 Playwright 实例（不复用 hub 的 context）——
+    # archive_start 已检测「浏览器服务还在跑就拒绝」，到这里 hub 必然没起，
+    # 直接起独立 context（复用同一 profile 登录态，服务停了所以无冲突）。
+    from playwright.async_api import async_playwright
+    from core.config import profile_dir, get_headless, get_provider
+    provider = get_provider(job.platform)
+    pdir = str(profile_dir())
+    pw = await async_playwright().start()
+    ctx = await pw.chromium.launch_persistent_context(
+        user_data_dir=pdir,
+        headless=get_headless(),
+        channel="chrome" if not get_headless() else None,
+        args=["--no-first-run", "--no-default-browser-check"],
+    )
+    page = ctx.pages[0] if ctx.pages else await ctx.new_page()
     try:
-        await _run_job_locked(job, hub)
+        await _run_job_locked(job, page)
     finally:
-        # 任务结束就关归档辅助页（无论成功失败）：辅助页挂着=和后续提问页共存，
-        # 且浏览器 tab 堆积。MCP 问答浏览器常驻不关，但归档辅助页用完必须清。
         try:
-            await hub.close_aux_page(f"archive:{job.platform}")
+            await ctx.close()
         except Exception:  # noqa: BLE001
             pass
+        await pw.stop()
         gate.release_archive()
 
 
-async def _run_job_locked(job: ArchiveJob, hub) -> None:
+async def _run_job_locked(job: ArchiveJob, page) -> None:
     adapter = get_adapter(job.platform)
     state = _load_state(job.platform)
     try:
-        job.stage = "ensure_page"
-        # 用独立辅助页（archive:<key>），不占提问页 —— 归档导航不会破坏提问页状态。
-        # 闸门已保证归档与提问不同时跑，这里只需隔离页面本身。
+        job.stage = "iter_sessions"
+        # page 由 _run_job 传入（独立 Playwright 实例，复用 profile 登录态）
         provider = get_provider(job.platform)
-        page = await hub.ensure_aux_page(f"archive:{job.platform}", provider.url)
+        # 导航到平台首页
+        await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
 
         # 统一契约：消费适配器迭代器（流式），一边抓一边落盘（中断可续）
         gen = adapter.iter_sessions(page)

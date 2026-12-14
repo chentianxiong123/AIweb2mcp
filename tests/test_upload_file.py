@@ -46,6 +46,8 @@ def _fake_page() -> tuple[AsyncMock, dict]:
     page = AsyncMock()
     page.wait_for_timeout = AsyncMock()
     page.keyboard = AsyncMock()
+    # 默认无 chip 平台（has_chip=False），_wait_upload_ready 直接过
+    page.evaluate = AsyncMock(return_value=False)
     locs: dict[str, MagicMock] = {}
 
     def _locator(sel: str) -> MagicMock:
