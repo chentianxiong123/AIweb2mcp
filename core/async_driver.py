@@ -436,101 +436,53 @@ class AsyncWebDriver:
             raise UploadError(f"平台 {self.p.key} 上传框未出现: {sel!r}")
         return "chooser", box
 
-    async def upload_file(self, path: str) -> None:
-        """上传本地文件（**通用实现**，其他平台照此配置即可，见 docs/file-upload.md）。
+    # ================== 会话时序（铁律：先选会话，再传附件） ==================
+    # 商汤是单页应用：URL 恒为根路径，选中会话只活在前端状态里。
+    # resume()/new_chat() 之后当前会话标题就是唯一坐标；任何刷新、
+    # 导航、switch 都不许发生在附件上传与发送之间。
+    # 上传状态机方法只做“等完成”，不做会话切换。会话守卫由子类提供。
 
-        失败明确抛 UploadError，不静默跳过（用户「失败要明确」）。
-        """
-        import pathlib
-        f = pathlib.Path(path).expanduser()
-        if not f.is_file():
-            raise UploadError(f"文件不存在: {path!r}")
-        abs_path = str(f.resolve())
-        # 先清空旧附件（防堆叠），再上传新文件
-        await self._clear_uploads()
-        # 统一状态机：set_files 之前拍输入区快照；之后只认新卡片且必须完成态。
-        pre_existing = await self._snapshot_input_chips()
+    async def _expected_session_title(self) -> str:
+        """当前目标会话标识。基类无标题会话概念（URL 定位），返回空＝不守卫。
+        商汤子类覆写：resume 成功时把 cid 记入 self._expected_cid。"""
+        return ""
 
-        mode, target = await self._choose_upload_target()
-        if mode == "static":
-            try:
-                await target.set_input_files(abs_path)
-            except Exception as e:
-                raise UploadError(
-                    f"平台 {self.p.key} 静态 file input 设置失败"
-                    f"（可能文件类型不在平台 accept 白名单）: {e}") from e
-        else:
-            # **必须真实 locator.click()**：JS dispatchEvent 不被 React 组件接收（实测）
-            try:
-                async with self.page.expect_file_chooser(timeout=10000) as fc:
-                    await target.click(timeout=8000)
-                # fc.value 是 **async property**（AsyncEventInfo.value）→ 必须 await
-                chooser = await fc.value
-                await chooser.set_files(abs_path)
-            except Exception as e:
-                raise UploadError(
-                    f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
-                    f"{self.p.upload_box_selector!r}: {e}") from e
-        # 事件驱动等待：等新卡片进入完成态（进行时文案消失）才允许后续 send
-        await self._wait_upload_ready(pathlib.Path(abs_path).stem, pre_existing)
+    async def _assert_session_unchanged(self, stage: str) -> None:
+        """守卫：expected 非空时，当前会话必须仍是它，否则明确报错、不继续。"""
+        expected = getattr(self, "_expected_cid", "") or ""
+        if not expected:
+            return
+        cur = await self._current_title()
+        if cur != expected:
+            raise SessionLostError(
+                f"会话在「{stage}」丢失/串话：期望「{expected[:40]}」"
+                f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。")
 
-    # ---- 统一附件就绪状态机（见 docs/event-driven-wait.md）----
-    # 设置文件前拍输入区快照；设置后只认新卡片；卡片含进行时文案禁止 send。
+    async def _current_title(self) -> str:
+        """当前会话标题。基类无此概念；商汤子类读首条 user 消息。"""
+        return ""
+
+    # ---- 附件状态机（统一事件驱动，见 docs/event-driven-wait.md）----
     _UPLOAD_CHIP_SEL = '[class*="FileDisplay_container" i], [class*="file-item" i]'
     _UPLOAD_BUSY_MARKERS = (
         "上传文档中", "上传中", "内容复杂，努力解析中", "努力解析中",
         "解析中", "理解文档中", "正在解析", "处理中",
     )
 
-    async def _upload_chip_texts(self) -> list[str]:
-        return await self.page.evaluate(
-            """(sel) => [...document.querySelectorAll(sel)]
-                 .filter(e => e.offsetParent)
-                 .map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '))""",
-            self._UPLOAD_CHIP_SEL,
-        ) or []
-
-    async def _clear_uploads(self) -> None:
-        """上传前刷新清输入区已挂附件（统一契约第 1 步前置）。
-
-        商汤待发附件在 React 状态里，直接删 DOM 会被重渲染还原；刷新是实测可靠的
-        清理方式。**但刷新只清输入区草稿，不能当续接恢复手段**：续接后的历史附件卡片
-        属于已发送消息的附件展示，不在输入区。区分输入区与历史消息附件，见
-        `_input_area_chip_texts`（按输入框祖先过滤）——历史卡片绝不参与就绪判断。
-        无卡片平台直接过。
-        """
-        has_chip = await self.page.evaluate(
-            """() => document.querySelectorAll('[class*="FileDisplay_container" i]').length > 0"""
-        )
-        if not has_chip:
-            return
-        url = self.page.url
-        if url and not url.startswith("about:"):
-            await self.page.reload(wait_until="domcontentloaded", timeout=30000)
-            ready = selector_candidates(self.p.ready_selector)
-            if ready:
-                try:
-                    await self.page.wait_for_selector(
-                        " | ".join(f"{s} >> visible=true" for s in ready),
-                        state="visible", timeout=15000)
-                except Exception:
-                    pass
-            else:
-                await self.page.wait_for_timeout(2000)
-
     async def _input_area_chip_texts(self) -> list[str]:
-        """只读输入框附近的待发附件卡片（排除已发送消息里的历史附件卡）。
+        """输入区待发附件卡片文本（排除已发送消息里的历史附件卡）。
 
-        商汤历史附件卡在 `PopUser_file-wrap`（消息区），待发附件在输入区容器里。
-        以输入框为锚点向上找最近的共同祖先，只取该子树内的卡片——续接老会话时
-        历史卡片再多也不会污染本次就绪判断。找不到输入框时退回全页（旧行为）。
+        待发卡与历史卡外观相同，区别只在 DOM 位置：待发卡在输入框祖先子树里
+        （QuestionInput_v2_fileContainer），历史卡在消息区 PopUser_file-wrap。
+        以输入框为锚点向上找共同祖先，只取该子树。找不到输入框时退回全页，
+        但生产路径（send 前后）输入框必然存在。
         """
         return await self.page.evaluate(
             """(sel) => {
               const cards = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
               if (!cards.length) return [];
               const box = document.querySelector('textarea, [contenteditable="true"]');
-              if (!box) return cards.map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '));
+              if (!box) return cards.map(e => (e.innerText || '').trim().replace(/\s+/g, ' '));
               const inInputArea = (card) => {
                 let el = box;
                 for (let d = 0; d < 8 && el; d++) {
@@ -540,80 +492,144 @@ class AsyncWebDriver:
                 return false;
               };
               return cards.filter(inInputArea)
-                          .map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '));
+                          .map(e => (e.innerText || '').trim().replace(/\s+/g, ' '));
             }""",
             self._UPLOAD_CHIP_SEL,
         ) or []
 
-    async def _wait_upload_ready(self, name: str, pre_existing: set[str] | None = None,
-                                 timeout: float = 60.0) -> None:
-        """统一附件状态机（三态）：新卡片出现 → 进行时继续等 → 完成态才返回。
+    async def _clear_pending_uploads(self) -> None:
+        """上传前点掉输入区待发卡（绝不 reload）。
 
-        - 无卡片平台（秘塔式静态 input）：文件已由浏览器接收即就绪，直接返回。
-        - 有卡片平台：只认“不在上传前快照里”的新卡片（含 stem）；新卡片含进行时
-          文案（上传/解析/理解中）时继续等，禁止上层 send。
-        - 超时仍未完成 → UploadError，绝不放行发送。
-        pre_existing 由 upload_file/upload_payload 在 set_files **之前**拍好传入。
+        实测：待发卡带 FileDisplay_close 关闭 svg，点击后卡片消失且
+        不影响当前会话；reload 在单页应用里会丢选中会话（错序），禁用。
+        只点输入区卡；清完仍有残留 → 明确报错，不带旧附件继续。
         """
-        import time as _time
+        clicked = await self.page.evaluate(
+            """(sel) => {
+              const box = document.querySelector('textarea, [contenteditable="true"]');
+              if (!box) return 0;
+              const inInputArea = (card) => {
+                let el = box;
+                for (let d = 0; d < 8 && el; d++) {
+                  if (el.contains(card)) return true;
+                  el = el.parentElement;
+                }
+                return false;
+              };
+              let n = 0;
+              for (const card of [...document.querySelectorAll(sel)].filter(e => e.offsetParent && inInputArea(e))) {
+                const close = card.querySelector('[class*="FileDisplay_close" i]');
+                if (close) {
+                  close.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+                  n++;
+                }
+              }
+              return n;
+            }""",
+            self._UPLOAD_CHIP_SEL,
+        ) or 0
+        if clicked:
+            await self.page.wait_for_timeout(600)
+            left = await self._input_area_chip_texts()
+            if left:
+                raise UploadError(
+                    f"平台 {self.p.key} 上传前未能清干净输入区旧附件"
+                    f"（点关闭后仍剩 {left!r}），拒绝继续上传")
+
+    async def _wait_upload_ready(self, name: str, pre_existing: set[str],
+                                 timeout: float = 60.0) -> None:
+        """等新卡片进入完成态。进行时文案在 → 继续等；超时 → UploadError。
+
+        无卡片平台（静态 input）：set_files 成功即就绪，直接返回——但先确认
+        页面确实没有卡片节点，避免刚上传未渲染就误放行（有卡片平台不走此路）。
+        """
         stem = name.rsplit(".", 1)[0] if "." in name else name
-        if pre_existing is None:
-            # 旧调用兼容（测试/直调）：此刻拍快照只作兜底；生产路径已在 set 前拍好。
-            pre_existing = set(await self._input_area_chip_texts())
-        # 无卡片 UI 的平台：set_files 已成功即就绪（快照也没有卡片样式可等）
-        if not pre_existing and not await self._input_area_chip_texts():
-            # 再确认一次该平台确实没有卡片节点（避免刚上传还没渲染就误放行）：
-            has_any = await self.page.evaluate(
-                "(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
-            if not has_any:
+        has_any = await self.page.evaluate(
+            "(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
+        if not has_any:
+            return  # 无卡片 UI 平台：浏览器已收文件即就绪
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            fresh = [t for t in await self._input_area_chip_texts()
+                     if t not in pre_existing and stem in t]
+            if fresh and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
                 return
-        deadline = _time.monotonic() + timeout
-        while _time.monotonic() < deadline:
-            cur = await self._input_area_chip_texts()
-            fresh = [t for t in cur if t not in pre_existing and stem in t]
-            if fresh:
-                if not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
-                    return  # 完成态：本轮附件已可发送
             await self.page.wait_for_timeout(500)
         raise UploadError(
-            f"平台 {self.p.key} 文件 {name!r} 上传未进入可发送状态（等待超时，"
-            f"仍在上传/解析中或新卡片未出现，旧附件不算）")
+            f"平台 {self.p.key} 文件 {name!r} 未进入可发送状态（等待超时："
+            "新附件卡未出现或仍在上传/解析中，旧附件不算）")
 
-    async def _snapshot_input_chips(self) -> set[str]:
-        """设置文件前拍输入区快照（统一契约第 1 步）。"""
-        return set(await self._input_area_chip_texts())
+    async def _attach_file(self, *, name: str, set_files) -> None:
+        """附件时序唯一入口：守卫会话 → 清待发 → 快照 → 设文件 → 等完成 → 守卫会话。
+
+        调用方（upload_file/upload_payload）只负责构造 set_files 回调，
+        选会话/resume 已在此之前由 ask 主流程完成（先选，再传）。本方法
+        绝不 reload、绝不导航、绝不切会话。
+        """
+        await self._assert_session_unchanged("上传前")
+        await self._clear_pending_uploads()
+        await self._assert_session_unchanged("清附件后")
+        pre_existing = set(await self._input_area_chip_texts())
+        await set_files()
+        await self._wait_upload_ready(name, pre_existing)
+        await self._assert_session_unchanged("附件就绪后")
+
+    async def upload_file(self, path: str) -> None:
+        """上传本地文件（通用实现，见 docs/file-upload.md）。失败明确抛错。"""
+        import pathlib
+        f = pathlib.Path(path).expanduser()
+        if not f.is_file():
+            raise UploadError(f"文件不存在: {path!r}")
+        abs_path = str(f.resolve())
+
+        async def _set() -> None:
+            mode, target = await self._choose_upload_target()
+            if mode == "static":
+                try:
+                    await target.set_input_files(abs_path)
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 静态 file input 设置失败"
+                        f"（可能文件类型不在平台 accept 白名单）: {e}") from e
+            else:
+                # 必须真实 locator.click()：JS dispatchEvent 不被 React 接收（实测）
+                try:
+                    async with self.page.expect_file_chooser(timeout=10000) as fc:
+                        await target.click(timeout=8000)
+                    chooser = await fc.value  # async property，必须 await
+                    await chooser.set_files(abs_path)
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
+                        f"{self.p.upload_box_selector!r}: {e}") from e
+
+        await self._attach_file(name=pathlib.Path(abs_path).name, set_files=_set)
 
     async def upload_payload(self, name: str, buffer: bytes,
-                            mime: str = "text/plain") -> None:
-        """**内存上传**（不落盘）：Playwright `set_files`/`set_input_files` 原生接受
-        FilePayload `{name, mimeType, buffer}`（bytes），所以临时文件可以完全省掉。
-
-        两条路径自动选（同 upload_file），只是传 buffer 而非路径。见 docs/bundler.md。
-        """
+                             mime: str = "text/plain") -> None:
+        """内存上传（不落盘）：Playwright FilePayload 直传，见 docs/bundler.md。"""
         payload = {"name": name, "mimeType": mime, "buffer": buffer}
-        # 先清空旧附件（防堆叠），再上传新文件
-        await self._clear_uploads()
-        # 统一状态机：set_files 之前拍输入区快照；之后只认新卡片且必须完成态。
-        pre_existing = await self._snapshot_input_chips()
-        mode, target = await self._choose_upload_target()
-        if mode == "static":
-            try:
-                await target.set_input_files(payload)
-            except Exception as e:
-                raise UploadError(
-                    f"平台 {self.p.key} 静态 file input 设置失败（FilePayload）: {e}") from e
-        else:
-            try:
-                async with self.page.expect_file_chooser(timeout=10000) as fc:
-                    await target.click(timeout=8000)
-                chooser = await fc.value
-                await chooser.set_files(payload)
-            except Exception as e:
-                raise UploadError(
-                    f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
-                    f"{self.p.upload_box_selector!r}: {e}") from e
-        # 事件驱动等待：等新卡片进入完成态（进行时文案消失）才允许后续 send
-        await self._wait_upload_ready(name, pre_existing)
+
+        async def _set() -> None:
+            mode, target = await self._choose_upload_target()
+            if mode == "static":
+                try:
+                    await target.set_input_files(payload)
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 静态 file input 设置失败（FilePayload）: {e}") from e
+            else:
+                try:
+                    async with self.page.expect_file_chooser(timeout=10000) as fc:
+                        await target.click(timeout=8000)
+                    chooser = await fc.value
+                    await chooser.set_files(payload)
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
+                        f"{self.p.upload_box_selector!r}: {e}") from e
+
+        await self._attach_file(name=name, set_files=_set)
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()
@@ -994,25 +1010,50 @@ class SenseTimeDriver(AsyncWebDriver):
                 return True
         return False
 
-    async def resume(self, cid: str) -> None:
-        """按标题点侧边栏项（不走 URL）。找不到 → 明确报错（会话失效）。
+    _expected_cid: str = ""
 
-        点完等消息区渲染出历史（会话切换是异步的），否则紧接着的
-        session_alive() 会读到空 → 误判 SESSION_LOST。
+    async def resume(self, cid: str) -> None:
+        """先选会话（时序铁律第 1 步）：点侧边栏选中目标会话并确认标题一致。
+
+        点完等历史渲染，再复核 _current_title()==cid；任一不对明确报错。
+        成功后把 cid 记入 _expected_cid，后续上传/发送全程守卫比对。
+        本方法绝不 reload/导航（商汤 URL 无会话 id，导航即丢会话）。
         """
-        # 优先：当前页面本就停在该会话（hub 常驻页一直停在会话里）→ 直接续接。
-        # 不点侧边栏是因为商汤历史列表是**懒加载 + 窗口 off-screen 时不渲染**
-        # （hub 把窗口移出屏幕），点击侧边栏会等不到目标标题 → 超时。
+        cur = ""
         try:
-            if await self._current_title() == cid:
-                return
-        except Exception:  # noqa: BLE001 - 读不到就落到侧边栏路径
-            pass
-        if not await self._click_title(cid):
+            cur = await self._current_title()
+        except Exception:  # noqa: BLE001 - 读不到就走点击路径
+            cur = ""
+        if cid and cur == cid:
+            # 已停在目标会话（hub 常驻页）：不点侧边栏（懒加载+off-screen 会超时）
+            self._expected_cid = cid
+            return
+        if not cid or not await self._click_title(cid):
             raise SessionLostError(
                 f"商汤侧边栏找不到会话「{cid[:30]}」——可能被删了/被滚出视野，"
                 f"请重新握手。")
         await self._wait_history_rendered()
+        cur2 = await self._current_title()
+        # _click_title 用前缀匹配，标题可能被截断；第一条用户消息应与 cid 一致或以其为前缀
+        if cur2 != cid and not (cur2.startswith(cid) or cid.startswith(cur2)):
+            raise SessionLostError(
+                f"选会话后标题不一致：期望「{cid[:40]}」当前「{cur2[:40]}」，拒绝继续。")
+        self._expected_cid = cur2 or cid
+
+    async def _expected_session_title(self) -> str:
+        return getattr(self, "_expected_cid", "") or ""
+
+    async def _assert_session_unchanged(self, stage: str) -> None:
+        """商汤守卫实现：expected 非空时当前标题必须仍一致（截断前缀兼容）。"""
+        expected = getattr(self, "_expected_cid", "") or ""
+        if not expected:
+            return
+        cur = await self._current_title()
+        if cur == expected or cur.startswith(expected) or expected.startswith(cur):
+            return
+        raise SessionLostError(
+            f"会话在「{stage}」丢失/串话：期望「{expected[:40]}」"
+            f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。")
 
     async def _current_title(self) -> str:
         """当前会话标题 = 消息区首条 user 消息（商汤会话标题 = 首条提问）。
@@ -1146,8 +1187,7 @@ class SenseTimeDriver(AsyncWebDriver):
     async def new_chat(self) -> None:
         await super().new_chat()
         self._first_prompt = ""
-        # 商汤新会话是异步清空消息区：等它清空（旧消息消失），
-        # 否则偶发下 wait_answer 读到旧会话内容 → 返回旧回答。
+        self._expected_cid = ""  # 新会话无标题可比，守卫跳过；首问发送后由 current_cid 绑定
         await self._wait_new_chat_empty()
 
     async def _wait_new_chat_empty(self, timeout: float = 10.0) -> None:

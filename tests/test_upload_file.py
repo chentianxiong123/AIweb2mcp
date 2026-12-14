@@ -303,6 +303,7 @@ def test_wait_ready_ignores_history_and_waits_done() -> None:
 async def _test_wait_ready_busy_timeout_raises_impl() -> None:
     """新卡一直卡在进行时 → 超时明确 UploadError，绝不放行发送。"""
     page, _ = _fake_page()
+    page.evaluate = AsyncMock(return_value=True)  # 页面有卡片节点 → 走等待分支
     drv = AsyncWebDriver(page, _provider())
     async def _chips():
         return ["fresh7396 上传文档中……"]
