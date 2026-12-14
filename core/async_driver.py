@@ -38,7 +38,7 @@ _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
                        captchaCss, captchaTexts, promptNorm};
   window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: '',
-                         baselineCount: -1, sawPrompt: false};
+                         baselineCount: -1, sawPrompt: false, baselineLast: ''};
 }"""
 
 _OBSERVER_TICK_JS = r"""() => {
@@ -73,15 +73,13 @@ _OBSERVER_TICK_JS = r"""() => {
       .some(e => normPrompt(e.innerText) === c.promptNorm);
     if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
     st.sawPrompt = true;
-    // 基线 = 本轮回答开始前的节点数：prompt 落库时尚无本轮回答节点。
-    // observer 可能在回答已开始生成后才第一次 tick（MutationObserver 迟到），
-    // 此时 nodes 已含本轮新节点——基线应减去已生成的部分，靠 sawGen/文本变化兜底：
-    // 按“prompt 之后第一个 assistant 节点”定位：节点数-1 即回答开始前的基线。
-    // 实测商汤：prompt 落库瞬间回答节点尚未出现，下一帧即 +1 节点流式填充。
-    // 故基线取当前节点数，fresh 从基线起算；若首次 tick 时已 +1（含本轮），
-    // fresh 为空则下面用最后节点+已变文本兜底（changedSinceBaseline 必真）。
-    st.baselineCount = nodes.length;
-    st.baselineLast = nodes.length ? normPrompt(nodes[nodes.length - 1].innerText) : '';
+    // 基线必须取回答节点出现之前的节点数。首次 tick 可能迟到（回答已 +1 节点）：
+    // 此时最后一个节点就是本轮回答，基线回退一格，fresh 含该节点；
+    // baselineLast 记基线前最后节点文本，用于“无新节点流式同节点”时的变化判定。
+    // 新会话首答时 nodes 只有本轮 1 个节点：基线 0，fresh=[该节点]，正确。
+    st.baselineCount = Math.max(0, nodes.length - 1);
+    st.baselineLast = st.baselineCount > 0
+      ? normPrompt(nodes[st.baselineCount - 1].innerText) : '';
     st.stable = 0; st.last = ''; st.sawGen = false;
     // 落到下面统一判定（不要 return，让本帧也参与稳定计数）
   }
@@ -498,7 +496,9 @@ class AsyncWebDriver:
             """(sel) => {
               const cards = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
               if (!cards.length) return [];
-              const box = document.querySelector('textarea, [contenteditable="true"]');
+              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(e => e.offsetParent);
+              // 主框 placeholder=“请输入你想商量的问题”；次框（空 placeholder）是隐藏镜像。
+              const box = boxes.find(e => (e.placeholder || '').includes('请输入')) || boxes[0];
               if (!box) return cards.map(e => (e.innerText || '').trim().replace(/\s+/g, ' '));
               const inInputArea = (card) => {
                 let el = box;
@@ -523,7 +523,8 @@ class AsyncWebDriver:
         """
         clicked = await self.page.evaluate(
             """(sel) => {
-              const box = document.querySelector('textarea, [contenteditable="true"]');
+              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(e => e.offsetParent);
+              const box = boxes.find(e => (e.placeholder || '').includes('请输入')) || boxes[0];
               if (!box) return 0;
               const inInputArea = (card) => {
                 let el = box;
@@ -938,7 +939,7 @@ class SenseTimeDriver(AsyncWebDriver):
             except Exception:  # noqa: BLE001
                 pass
             # 侧边栏折叠 → 按坐标点左上角展开按钮（无稳定选择器，实测固定位置）
-            for cx, cy in ((25, 74), (20, 74), (30, 68)):
+            for cx, cy in ((33, 89), (25, 74), (20, 74)):
                 try:
                     await self.page.mouse.click(cx, cy)
                     break

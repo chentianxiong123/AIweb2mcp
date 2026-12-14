@@ -73,3 +73,14 @@ await chooser.set_files(abs_path)
 
 - **商汤**（`upload_box_selector` 已配）：本地 `local_test.txt` → file chooser 接住 → 文件名上屏、正在解析，无报错 ✅
 - **秘塔**：静态 file input 只图片（accept=image/*），.py 塞入但前端不处理；图片走路径 1 ✅
+
+## 商汤两入口分工（实测，禁止混用）
+
+配置里只有一个 `upload_box_selector`，命中两个同类元素时必须按序号区分：
+
+| 下标 | 用途 | accept |
+|---|---|---|
+| 0 | 文档（txt/pdf/doc/md 合并包必须走这里） | `.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi` |
+| 1 | 图片 | `.png,.jpg,.jpeg,.webp` |
+
+基类 `_choose_upload_target` 返回 `.first`，恰是文档入口；不要为了“试试图片”在文档轮里点第二次。需要图片时由图片专用路径单独选择下标 1，两类不得同轮混发。

@@ -88,3 +88,37 @@ wait_answer     2.09s     0.06s（事件驱动）
 失败就让它暴露，偷偷换一条路只会把错误藏起来。
 
 验证：46 pytest 绿 + 主 e2e 全绿 + 并发 e2e 11 项全绿 + build 绿
+
+## 商汤页面细节总表（全部实测，2026-12-14 夜）
+
+### DOM / 布局
+- URL 恒为 `https://chat.sensetime.com/`，无会话 id。会话身份 = 侧边历史第一条 user 消息文本，截断约 21 字显示在侧边栏。
+- 左侧栏默认收起成细条。展开图标中心逻辑坐标约 `(33,89)`（1422×800 DPR≈1.35 下实测；截图坐标需 ÷DPR）。已展开时点它会收起，必须先查可见标题再点。
+- 侧边栏 `chat-history-item` 虚拟滚动：DOM 里同时有两份条目（可见+占位），按文本去重才有真实会话数；计数不能直接当会话数。
+- 右侧附件预览面板打开时遮住左侧栏，找标题前先关预览（× 在逻辑坐标约 `(1398,17)`）。
+- 输入区有两个 `textarea`：主框 placeholder=`请输入你想商量的问题`，次框为空格。输入区附件必须以主框为锚点向上找共同祖先；历史消息里的附件卡在 `PopUser_file-wrap`，与待发卡同名时全页扫必然误判。
+
+### 上传入口（两个 uploadBox 分开，绝不同时）
+- 第 0 个 = 文档入口：`accept=.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi`，`multiple=True`。代码文件必须先合并成 txt 再走这里。
+- 第 1 个 = 图片入口：`accept=.png,.jpg,.jpeg,.webp`。只传图片时用它；与文档同轮混用必然串味，禁止。
+- 无静态 `input[type=file]`，点击后才动态创建并弹出系统 chooser。必须真实 `locator.click()` + `expect_file_chooser`，JS 点击无效。
+- 待发卡在 `QuestionInput_v2_fileContainer`，带 `FileDisplay_close` 关闭 svg，点掉即消失且不丢会话。历史卡没有关闭按钮。
+- 状态文案链：`文件名 上传文档中……` → `文件名 内容复杂，努力解析中……` / `理解文档中……` → `文件名 TXT, 0.000MB`（完成态）；发送后卡片变只读 `文件名 TXT`。
+- 进行时按 Enter 无效，prompt 留在输入框。完成态判据 = 新卡在且不含上传/解析/理解字样；超时未完成明确抛错。
+
+### 会话时序（铁律）
+1. `resume(cid)` 先选会话：已停在目标会话直接记 `_expected_cid`，否则点侧边栏并复核首条 user 消息一致；
+2. 上传前守卫 → 点关闭清输入区待发卡（绝不 reload：单页刷新丢选中会话）→ 复核守卫 → 拍快照 → 只点文档入口设文件 → 等完成态 → 复核守卫；
+3. 发送 → 等本轮 prompt 在 `PopUser_question-text` 落库才允许判回答完成；基线取 prompt 落库时节点数，流式新节点在其后。
+4. 任意一步会话标题变了就明确报错，不在错会话上传或发送。
+
+### 回答判定
+- 商汤每轮新增一个 `content_msg-container` 节点并流式填充它（不是同节点追加）。
+- 新会话首答时节点数为 1，基线必须能落到 0（`节点数-1`），否则 fresh 永远为空、必超时。
+- author 节点稳定计数必须在 prompt 已见过且生成信号出现过之后才允许判 done；否则拿历史答案冒充本轮。
+
+### MCP 路径
+`handshake(platform=sensetime)` 冻结快照 → `webchat(token)` 首问建会话（cid=首问全文）→ 同 token 续接。已在 `test2-c9a87cdc` 上实测：首轮多文件聚合抄出 alpha/beta/story 三段，次轮纯文本续接抄回 story 首句，两轮日志均 `-> OK`。
+
+### 老 test 会话为何答非所问
+同一个 `test` 会话已堆满历史附件卡（local_test/bundle/aiweb2mcp_bundle_sample 等）。新附件完成、prompt 也进了会话，模型仍答历史附件的泛化总结。根因是模型吃了旧上下文，不是上传没进会话。验证必须用干净会话。
