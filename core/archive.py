@@ -288,19 +288,13 @@ class SenseTimeAdapter(BaseAdapter):
         return self._prov
 
     async def _ensure_side_open(self, page) -> None:
-        for _ in range(2):
+        for _ in range(3):
             items = page.locator(self._HIST_ITEM)
             if await items.count() > 0:
                 return
-            for sel in ('button[aria-label*="展开侧边栏"]', '[class*="sidebar"][class*="toggle"]'):
-                try:
-                    b = page.locator(sel).first
-                    if await b.count() > 0:
-                        await b.click()
-                        break
-                except Exception:
-                    continue
-            await page.wait_for_timeout(1200)
+            # 坐标点击（商汤左上角展开箭头，实测 x=30,y=68）
+            await page.mouse.click(30, 68)
+            await page.wait_for_timeout(1500)
 
     async def _open_session_by_index(self, page, idx: int) -> str:
         """点第 idx 条 → 拦截 session/info URL 返回 session id（未命中给 ''）。"""
