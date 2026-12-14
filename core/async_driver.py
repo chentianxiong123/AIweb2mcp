@@ -34,10 +34,11 @@ from core.driver import (
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
 _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
-                           captchaCss, captchaTexts]) => {
+                           captchaCss, captchaTexts, promptNorm]) => {
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
-                       captchaCss, captchaTexts};
-  window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: ''};
+                       captchaCss, captchaTexts, promptNorm};
+  window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: '',
+                         baselineCount: -1, sawPrompt: false};
 }"""
 
 _OBSERVER_TICK_JS = r"""() => {
@@ -60,9 +61,23 @@ _OBSERVER_TICK_JS = r"""() => {
   // SyntaxError。返回 false 让上层按「配置缺失」明确报错，而不是 JS 崩。
   if (!c.msgSel) return false;
   const nodes = [...document.querySelectorAll(c.msgSel)];
-  const lastNode = nodes[nodes.length - 1];
+  const normPrompt = s => (s || '').replace(/\s+/g, ' ').trim();
+  // 发送确认（防旧答案冒充）：先在用户区看到本轮 prompt，才允许判完成。
+  // promptNorm 以本轮完整 prompt 为准（Python 侧 normalize 后传入，Enter 落库后才匹配）。
+  if (!st.sawPrompt && c.promptNorm) {
+    const hit = [...document.querySelectorAll('[class*="PopUser_question-text"]')]
+      .some(e => normPrompt(e.innerText) === c.promptNorm);
+    if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
+    st.sawPrompt = true;
+    st.baselineCount = nodes.length;  // 以进会话那刻的节点数为基线
+    st.stable = 0; st.last = ''; st.sawGen = false;
+  }
+  if (!st.sawPrompt) return false;
+  // 只看基线之后新增的 assistant 节点（基线前是历史答案，一律不算本轮完成）
+  const fresh = nodes.slice(Math.max(0, st.baselineCount));
+  const lastNode = fresh[fresh.length - 1];
   let parts = [];
-  nodes.forEach(n => {
+  fresh.forEach(n => {
     const x = n.cloneNode(true);
     if (c.excludeSel) x.querySelectorAll(c.excludeSel).forEach(e => e.remove());
     parts.push(norm(x.innerText));
@@ -433,6 +448,8 @@ class AsyncWebDriver:
         abs_path = str(f.resolve())
         # 先清空旧附件（防堆叠），再上传新文件
         await self._clear_uploads()
+        # 统一状态机：set_files 之前拍输入区快照；之后只认新卡片且必须完成态。
+        pre_existing = await self._snapshot_input_chips()
 
         mode, target = await self._choose_upload_target()
         if mode == "static":
@@ -454,31 +471,42 @@ class AsyncWebDriver:
                 raise UploadError(
                     f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
                     f"{self.p.upload_box_selector!r}: {e}") from e
-        # 事件驱动等待：等文件 chip 出现（不猜时间）
-        import pathlib
-        await self._wait_upload_ready(pathlib.Path(abs_path).stem)
+        # 事件驱动等待：等新卡片进入完成态（进行时文案消失）才允许后续 send
+        await self._wait_upload_ready(pathlib.Path(abs_path).stem, pre_existing)
+
+    # ---- 统一附件就绪状态机（见 docs/event-driven-wait.md）----
+    # 设置文件前拍输入区快照；设置后只认新卡片；卡片含进行时文案禁止 send。
+    _UPLOAD_CHIP_SEL = '[class*="FileDisplay_container" i], [class*="file-item" i]'
+    _UPLOAD_BUSY_MARKERS = (
+        "上传文档中", "上传中", "内容复杂，努力解析中", "努力解析中",
+        "解析中", "理解文档中", "正在解析", "处理中",
+    )
+
+    async def _upload_chip_texts(self) -> list[str]:
+        return await self.page.evaluate(
+            """(sel) => [...document.querySelectorAll(sel)]
+                 .filter(e => e.offsetParent)
+                 .map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '))""",
+            self._UPLOAD_CHIP_SEL,
+        ) or []
 
     async def _clear_uploads(self) -> None:
-        """上传前清空输入区已有附件（防堆叠）。
+        """上传前刷新清输入区已挂附件（统一契约第 1 步前置）。
 
-        商汤附件是 React 状态（PopUser_file-list），直接操作 DOM 无效
-        （React 重新渲染会还原）。唯一可靠方式是**刷新当前会话页**
-        （React 重新初始化，文件列表清空）。
-        - 有 FileDisplay chip 的平台（商汤）：刷新当前会话 URL，等重新就绪
-        - 无 chip 平台（秘塔等）：直接过（不阻塞）
+        商汤待发附件在 React 状态里，直接删 DOM 会被重渲染还原；刷新是实测可靠的
+        清理方式。**但刷新只清输入区草稿，不能当续接恢复手段**：续接后的历史附件卡片
+        属于已发送消息的附件展示，不在输入区。区分输入区与历史消息附件，见
+        `_input_area_chip_texts`（按输入框祖先过滤）——历史卡片绝不参与就绪判断。
+        无卡片平台直接过。
         """
         has_chip = await self.page.evaluate(
-            """() => {
-              return document.querySelectorAll('[class*="FileDisplay_container" i]').length > 0;
-            }"""
+            """() => document.querySelectorAll('[class*="FileDisplay_container" i]').length > 0"""
         )
         if not has_chip:
-            return  # 没有旧附件，不清
-        # 刷新当前会话页，清掉 React 文件列表
+            return
         url = self.page.url
         if url and not url.startswith("about:"):
             await self.page.reload(wait_until="domcontentloaded", timeout=30000)
-            # 等页面重新就绪（ready_selector）
             ready = selector_candidates(self.p.ready_selector)
             if ready:
                 try:
@@ -490,54 +518,70 @@ class AsyncWebDriver:
             else:
                 await self.page.wait_for_timeout(2000)
 
-    async def _wait_upload_ready(self, name: str, timeout: float = 15.0) -> None:
-        """事件驱动：等上传文件的 chip 出现（有则等，无则直接过，不阻塞）。
+    async def _input_area_chip_texts(self) -> list[str]:
+        """只读输入框附近的待发附件卡片（排除已发送消息里的历史附件卡）。
 
-        有 chip 的平台（商汤）：等 `FileDisplay_container` 出现含 name 的 chip。
-        无 chip 的平台（秘塔等）：`_has_chip` 返回 False，直接过，不报错。
-        超时（有 chip 但等不到）→ 明确抛 UploadError。
+        商汤历史附件卡在 `PopUser_file-wrap`（消息区），待发附件在输入区容器里。
+        以输入框为锚点向上找最近的共同祖先，只取该子树内的卡片——续接老会话时
+        历史卡片再多也不会污染本次就绪判断。找不到输入框时退回全页（旧行为）。
+        """
+        return await self.page.evaluate(
+            """(sel) => {
+              const cards = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
+              if (!cards.length) return [];
+              const box = document.querySelector('textarea, [contenteditable="true"]');
+              if (!box) return cards.map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '));
+              const inInputArea = (card) => {
+                let el = box;
+                for (let d = 0; d < 8 && el; d++) {
+                  if (el.contains(card)) return true;
+                  el = el.parentElement;
+                }
+                return false;
+              };
+              return cards.filter(inInputArea)
+                          .map(e => (e.innerText || '').trim().replace(/\\s+/g, ' '));
+            }""",
+            self._UPLOAD_CHIP_SEL,
+        ) or []
+
+    async def _wait_upload_ready(self, name: str, pre_existing: set[str] | None = None,
+                                 timeout: float = 60.0) -> None:
+        """统一附件状态机（三态）：新卡片出现 → 进行时继续等 → 完成态才返回。
+
+        - 无卡片平台（秘塔式静态 input）：文件已由浏览器接收即就绪，直接返回。
+        - 有卡片平台：只认“不在上传前快照里”的新卡片（含 stem）；新卡片含进行时
+          文案（上传/解析/理解中）时继续等，禁止上层 send。
+        - 超时仍未完成 → UploadError，绝不放行发送。
+        pre_existing 由 upload_file/upload_payload 在 set_files **之前**拍好传入。
         """
         import time as _time
-        deadline = _time.monotonic() + timeout
-        has_chip = await self.page.evaluate(
-            """() => {
-              return !!document.querySelector('[class*="FileDisplay_container" i], [class*="file-item" i]');
-            }"""
-        )
-        if not has_chip:
-            return  # 该平台无 chip UI，不阻塞
-        # 匹配 stem（不含扩展名）：商汤 chip 显示 "bundle" 而非 "bundle.txt"
-        # **关键**：记录上传前已有的 chip 集合，只认"新出现"的 stem——
-        # 旧堆叠的 chip 不算就绪（防误判：旧 chip 还在 ≠ 新文件进去了）
         stem = name.rsplit(".", 1)[0] if "." in name else name
-        # 上传前已有的 stem 集合（这些不算新出现）
-        pre_existing = await self.page.evaluate(
-            """() => {
-              const out = new Set();
-              document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]').forEach(el => {
-                const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
-                if (t) out.add(t);
-              });
-              return [...out];
-            }"""
-        )
+        if pre_existing is None:
+            # 旧调用兼容（测试/直调）：此刻拍快照只作兜底；生产路径已在 set 前拍好。
+            pre_existing = set(await self._input_area_chip_texts())
+        # 无卡片 UI 的平台：set_files 已成功即就绪（快照也没有卡片样式可等）
+        if not pre_existing and not await self._input_area_chip_texts():
+            # 再确认一次该平台确实没有卡片节点（避免刚上传还没渲染就误放行）：
+            has_any = await self.page.evaluate(
+                "(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
+            if not has_any:
+                return
+        deadline = _time.monotonic() + timeout
         while _time.monotonic() < deadline:
-            cur = await self.page.evaluate(
-                """() => {
-                  const out = [];
-                  document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]').forEach(el => {
-                    const t = (el.innerText || '').trim().replace(/\s+/g, ' ');
-                    if (t) out.push(t);
-                  });
-                  return out;
-                }"""
-            )
-            # 新出现的 chip（不在 pre_existing 里）含 stem 才算就绪
-            for t in cur:
-                if t not in pre_existing and stem in t:
-                    return
+            cur = await self._input_area_chip_texts()
+            fresh = [t for t in cur if t not in pre_existing and stem in t]
+            if fresh:
+                if not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
+                    return  # 完成态：本轮附件已可发送
             await self.page.wait_for_timeout(500)
-        raise UploadError(f"平台 {self.p.key} 文件 {name!r} 上传后未出现新 chip（等待超时，旧 chip 不算）")
+        raise UploadError(
+            f"平台 {self.p.key} 文件 {name!r} 上传未进入可发送状态（等待超时，"
+            f"仍在上传/解析中或新卡片未出现，旧附件不算）")
+
+    async def _snapshot_input_chips(self) -> set[str]:
+        """设置文件前拍输入区快照（统一契约第 1 步）。"""
+        return set(await self._input_area_chip_texts())
 
     async def upload_payload(self, name: str, buffer: bytes,
                             mime: str = "text/plain") -> None:
@@ -549,6 +593,8 @@ class AsyncWebDriver:
         payload = {"name": name, "mimeType": mime, "buffer": buffer}
         # 先清空旧附件（防堆叠），再上传新文件
         await self._clear_uploads()
+        # 统一状态机：set_files 之前拍输入区快照；之后只认新卡片且必须完成态。
+        pre_existing = await self._snapshot_input_chips()
         mode, target = await self._choose_upload_target()
         if mode == "static":
             try:
@@ -566,8 +612,8 @@ class AsyncWebDriver:
                 raise UploadError(
                     f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
                     f"{self.p.upload_box_selector!r}: {e}") from e
-        # 事件驱动等待：等文件 chip 出现（不猜时间）
-        await self._wait_upload_ready(name)
+        # 事件驱动等待：等新卡片进入完成态（进行时文案消失）才允许后续 send
+        await self._wait_upload_ready(name, pre_existing)
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()
@@ -759,7 +805,8 @@ class AsyncWebDriver:
         captcha_css = ",".join(s for s in CAPTCHA_SELECTORS if not s.startswith("text="))
         captcha_texts = [s[5:] for s in CAPTCHA_SELECTORS if s.startswith("text=")]
         cfg = [self.p.message_list_selector, gen_sel, need_stable,
-               exclude[0] if exclude else "", prompt, captcha_css, captcha_texts]
+               exclude[0] if exclude else "", prompt, captcha_css, captcha_texts,
+               self._normalize(prompt)]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve
         await self.page.evaluate(_OBSERVER_INIT_JS, cfg)
