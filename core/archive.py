@@ -29,11 +29,11 @@ from pathlib import Path
 from typing import Any
 
 from core.browser_spec import persistent_context_kwargs
-from core.config import DATA_DIR, get_provider, Provider
+from core.config import DATA_DIR, Provider, get_provider
 from core.sensetime_sidebar import HIST_CONTENT as _SIDEBAR_CONTENT
 from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
-from core.task_gate import gate, TaskGateError
+from core.task_gate import TaskGateError, gate
 
 ARCHIVE_DIR = DATA_DIR / "archive"
 ERRORS_FILE = ARCHIVE_DIR / "errors.jsonl"
@@ -712,7 +712,7 @@ def record_usage(platform: str, record: dict) -> None:
             per["tokens_out"] += tokens_out
             u["by_platform"][platform] = per
             USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
-    except Exception as e:  # noqa: BLE001 - 统计失败不影响归档
+    except Exception as e:
         _log_error(platform, f"用量统计失败: {e}")
 
 
@@ -852,7 +852,8 @@ async def _run_job(job: ArchiveJob) -> None:
     # archive_start 已检测「浏览器服务还在跑就拒绝」，到这里 hub 必然没起，
     # 直接起独立 context（复用同一 profile 登录态，服务停了所以无冲突）。
     from playwright.async_api import async_playwright
-    from core.config import profile_dir, get_headless, get_provider
+
+    from core.config import get_headless, get_provider, profile_dir
     provider = get_provider(job.platform)
     pdir = str(profile_dir())
     pw = await async_playwright().start()
@@ -869,7 +870,7 @@ async def _run_job(job: ArchiveJob) -> None:
     finally:
         try:
             await ctx.close()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         await pw.stop()
         gate.release_archive()
@@ -901,7 +902,7 @@ async def _run_job_locked(job: ArchiveJob, page) -> None:
                 state.get("failures", {}).pop(sid, None)
                 _save_state(job.platform, state)
                 job.done += 1
-            except Exception as e:  # noqa: BLE001 - 单会话失败不中断整体，显式记录
+            except Exception as e:
                 job.failed += 1
                 state.setdefault("failures", {})[sid] = {
                     "error": f"{type(e).__name__}: {e}", "ts": time.time()}
@@ -911,7 +912,7 @@ async def _run_job_locked(job: ArchiveJob, page) -> None:
             if job.limit and job.done >= job.limit:
                 break
         job.status = "done"
-    except Exception as e:  # noqa: BLE001 - 整体失败：显式记状态与原因
+    except Exception as e:
         job.status = "failed"
         job.error = f"{type(e).__name__}: {e}"
         _log_error(job.platform, f"归档任务失败: {e}")

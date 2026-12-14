@@ -9,8 +9,8 @@
   ./venv/bin/python tools/del_sensetime_browser_sessions.py 诺贝尔    # 只删标题含「诺贝尔」
   ./venv/bin/python tools/del_sensetime_browser_sessions.py --dry     # 只列出不删
 """
-import sys
 import asyncio
+import sys
 
 sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
 from core.hub import BrowserHub

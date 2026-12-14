@@ -54,13 +54,13 @@ def main() -> int:
             if browser is not None:
                 try:
                     browser.on("disconnected", lambda: closed.set())
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
 
             page = ctx.pages[0] if ctx.pages else ctx.new_page()
             try:
                 page.goto(spec.url, wait_until="domcontentloaded", timeout=45000)
-            except Exception as exc:  # noqa: BLE001 - 加载失败仍允许人工操作
+            except Exception as exc:
                 print(f"跳转 {spec.url} 失败: {exc}", file=sys.stderr)
 
             print(
@@ -78,13 +78,13 @@ def main() -> int:
                             break
                         continue
                     ctx.pages[0].evaluate("1")
-                except Exception:  # noqa: BLE001 - 断开=窗口被关
+                except Exception:
                     break
                 time.sleep(1.0)
 
             try:
                 ctx.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
     finally:
         lock.release()

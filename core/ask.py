@@ -12,7 +12,7 @@ STATE_FILE = DATA_DIR / "state.json"
 def _state() -> dict:
     try:
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 无状态文件则新建
+    except Exception:
         return {"login": {}, "enabled": {}}
 
 

@@ -110,7 +110,7 @@ def mcp_error_contract(fn: Callable[..., Awaitable[str]]) -> Callable[..., Await
                         code = "ERR"
             logger.info("CALL %s [%s] -> %s", fn.__name__, digest, code)
             return result
-        except Exception as exc:  # noqa: BLE001 - 统一转错误码契约
+        except Exception as exc:
             code = _code_for(exc)
             tb = traceback.format_exc()
             logger.error("EXC %s [%s] %s: %s\n%s", fn.__name__, digest,

@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
-from pathlib import Path
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 from playwright.sync_api import BrowserContext, sync_playwright
@@ -19,7 +19,6 @@ from core.browser_spec import BROWSER_ARGS, persistent_context_kwargs
 from core.config import get_browser, get_cdp_url, get_headless, get_mode, profile_dir
 from core.lock import ProfileLock
 from core.platform import IS_MACOS, IS_WINDOWS
-
 
 # 反自动化指纹（通用技巧）：掩盖 webdriver / 伪装 chrome / plugins / languages
 STEALTH = """() => {
@@ -55,9 +54,9 @@ def channel() -> str:
 class BrowserSession:
     """单例浏览器会话（复用系统浏览器 + 持久化 profile + 锁）。"""
 
-    _instance: "BrowserSession | None" = None
+    _instance: BrowserSession | None = None
 
-    def __new__(cls) -> "BrowserSession":
+    def __new__(cls) -> BrowserSession:
         # 真单例：所有 BrowserSession() 返回同一实例，共享同一把锁。
         # 否则每次 new 都拿一把不释放的 flock，同进程连调两个 cookie API 会死锁。
         if cls._instance is None:
@@ -107,7 +106,7 @@ class BrowserSession:
     def _alive(self) -> bool:
         try:
             return self._context is not None and self._context.is_connected()
-        except Exception:  # noqa: BLE001 - 断开一律视为不可用
+        except Exception:
             return False
 
     def _stop(self) -> None:
@@ -116,19 +115,19 @@ class BrowserSession:
             try:
                 if self._pw is not None:
                     self._pw.stop()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             self._browser = None
         else:
             try:
                 if self._context is not None:
                     self._context.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             try:
                 if self._pw is not None:
                     self._pw.stop()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         self._context = None
         self._pw = None
@@ -185,7 +184,7 @@ def _notify(title: str, body: str, urgency: str = "critical") -> None:
                 ["notify-send", "-u", urgency, title, body],
                 check=False, timeout=5,
             )
-    except Exception:  # noqa: BLE001 - 无通知守护进程/超时忽略
+    except Exception:
         pass
 
 

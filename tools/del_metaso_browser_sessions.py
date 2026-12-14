@@ -10,10 +10,12 @@
   ./venv/bin/python tools/del_metaso_browser_sessions.py --dry      # 只列出不删
 """
 import sys
+
 sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
 import asyncio
-from core.hub import BrowserHub
+
 from core.config import get_provider
+from core.hub import BrowserHub
 
 
 async def list_titles(page) -> list[str]:

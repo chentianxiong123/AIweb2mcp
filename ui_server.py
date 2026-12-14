@@ -16,40 +16,36 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from core import ask
-from core import archive
-from core import cookies
-from core import login
-from core.login_gate import login_active
-from core import sessions
-from core import tasks
-from core.task_gate import TaskGateError
-from core.scheduler import scheduler
+from core import archive, ask, cookies, login, sessions, sysapi, tasks
 from core.config import (
-    get_mcp_auth, set_mcp_auth,
     ROOT,
+    _save_settings,
+    _settings,
     drop_platform_model,
     get_browser,
     get_cdp_url,
-    get_interval,
-    get_mode,
     get_headless,
-    get_timeout,
     get_host,
-    get_port,
+    get_interval,
+    get_ip_whitelist,
+    get_language,
+    get_max_log,
+    get_mcp_auth,
+    get_mode,
     get_notify,
     get_notify_flags,
-    set_notify_flags,
-    get_max_log,
+    get_password,
+    get_port,
+    get_provider,
     get_theme,
-    get_language,
-    _settings,
-    _save_settings,
+    get_timeout,
+    load_providers,
     platform_models,
     platform_options,
     rename_platform_model,
@@ -59,27 +55,28 @@ from core.config import (
     set_cdp_url,
     set_headless,
     set_interval,
-    set_timeout,
+    set_ip_whitelist,
+    set_language,
+    set_max_log,
+    set_mcp_auth,
     set_mode,
     set_notify,
     set_notify_flags,
-    set_max_log,
-    set_theme,
-    set_language,
-    get_password,
     set_password,
-    get_ip_whitelist,
-    set_ip_whitelist,
-    load_providers,
+    set_theme,
+    set_timeout,
 )
+from core.login_gate import login_active
+from core.scheduler import scheduler
+from core.task_gate import TaskGateError
 
 app = FastAPI(title="AIweb2mcp 控制台")
 
 # 单端口双功能：/mcp 给 MCP 下游（跨机可用），其余给管理台
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
-from contextlib import asynccontextmanager  # noqa: E402
+from contextlib import asynccontextmanager
 
-from core.mcp import mcp as mcp_server  # noqa: E402
+from core.mcp import mcp as mcp_server
 
 _mcp_app = mcp_server.streamable_http_app(
     streamable_http_path="/", stateless_http=False
@@ -108,7 +105,7 @@ async def auth_middleware(request: Request, call_next):
 
     静态资源（/assets/*、/）和 /api/login 放行，否则页面都打不开。
     """
-    from core.config import get_password, get_mcp_auth, set_mcp_auth
+    from core.config import get_mcp_auth, get_password
     password = get_password()
     mcp_auth = get_mcp_auth()
     path = request.url.path
@@ -507,7 +504,6 @@ def api_login_start(key: str, mode: str = "login") -> dict:
     用户须先关服务浏览器（面板上的「关闭浏览器」按钮）。
     """
     from core.hub import BrowserHub
-    from core.task_gate import TaskGateError
     st = BrowserHub.instance().status()
     if st["running"]:
         raise HTTPException(
@@ -539,7 +535,7 @@ async def api_login_check(key: str) -> dict:
         r = await BrowserHub.instance().check_login(key)
     except TaskGateError as e:
         raise HTTPException(status_code=409, detail=str(e))
-    except Exception as e:  # noqa: BLE001 - 单平台检测失败不 500，返回未登录
+    except Exception as e:
         return {"key": key, "logged_in": False,
                 "name": get_provider(key).name, "error": str(e)[:120]}
     finally:
@@ -576,7 +572,7 @@ async def api_check_all() -> dict:
             ask._save(s)
             results.append({"key": key, "name": p.name, "url": p.url,
                             "logged_in": logged})
-        except Exception as e:  # noqa: BLE001 - 单平台失败不中断巡检
+        except Exception as e:
             results.append({"key": key, "name": p.name, "url": p.url,
                             "logged_in": False, "error": str(e)[:120]})
         finally:
@@ -644,7 +640,7 @@ async def _open_session_bg(url: str, platform: str) -> None:
         from core.hub import BrowserHub
 
         await BrowserHub.instance().open_session(url)
-    except Exception:  # noqa: BLE001 - 试探性操作，失败不阻断
+    except Exception:
         sysapi.notify(platform, False)
 
 

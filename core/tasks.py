@@ -24,7 +24,7 @@ def _persist_log() -> None:
     try:
         _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         _LOG_FILE.write_text(json.dumps(_LOG, ensure_ascii=False), encoding="utf-8")
-    except Exception:  # noqa: BLE001 - 落盘失败不影响主流程
+    except Exception:
         pass
 
 
@@ -35,7 +35,7 @@ def _load_log() -> None:
             with _LOG_LOCK:
                 if not _LOG:
                     _LOG[:0] = json.loads(_LOG_FILE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001
+    except Exception:
         pass
 
 

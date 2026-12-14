@@ -2,7 +2,10 @@
 
 用法: ./venv/bin/python /tmp/del_session.py <title关键词>
 """
-import sys, json, urllib.request, urllib.parse
+import json
+import sys
+import urllib.parse
+import urllib.request
 
 BASE = "http://127.0.0.1:8789"
 kw = sys.argv[1] if len(sys.argv) > 1 else ""

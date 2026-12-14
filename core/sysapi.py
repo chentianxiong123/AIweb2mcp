@@ -26,11 +26,12 @@ def check_login(platform: str) -> bool:
     若已在 async 上下文，直接 await BrowserHub.instance().check_login()。
     """
     import asyncio
+
     from core.hub import BrowserHub
     try:
         r = asyncio.run(BrowserHub.instance().check_login(platform))
         return bool(r.get("logged_in"))
-    except Exception:  # noqa: BLE001 - 检测失败视为未登录
+    except Exception:
         return False
 
 

@@ -1,0 +1,102 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiweb2mcp"
+version = "0.1.0"
+description = "把网页版大模型通过登录态真浏览器封装为 MCP 工具"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.0.0",
+    "playwright>=1.62.0",
+    "fastapi>=0.141",
+    "uvicorn>=0.34",
+    "pillow>=10.0",
+    "pydantic>=2.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "mypy", "import-linter"]
+
+[tool.setuptools.packages.find]
+include = ["core*"]
+
+# ---------------------------------------------------------------------------
+# Ruff：全仓唯一 lint/format 配置（规范约束第一道闸）
+# 新增/调整规则只改这里，禁止在代码里零散 # noqa 绕过（确有理由才用，
+# 且必须带说明：# noqa: CODE - 原因）。
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["tests/mock_*", "experiments"]
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "F",      # pyflakes（未定义名/未用变量/重复定义）
+    "I",      # import 排序
+    "UP",     # pyupgrade
+    "B",      # bugbear
+    "SIM",    # simplify
+    "W",      # pycodestyle warnings
+    "RUF100", # 无效的 noqa 抑制要清理
+]
+# 存量豁免（逐步清理，清单见 docs/refactor-framework.md）：
+# S/BLE 系列（try-except-pass 等）是浏览器自动化的既有容错写法，
+# 本轮不批量改行为，只钉规则防新增；清理进度见重构文档。
+ignore = ["S110", "S112", "BLE001", "SIM105", "B904"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*.py" = ["S101"]  # assert 在测试里是正当写法
+# config 是历史兼容门面：re-export 的常量对外部 import 方是真实使用，ruff 看不见
+"core/config.py" = ["F401"]
+
+# ---------------------------------------------------------------------------
+# mypy：渐进式类型检查（第二道闸），先只卡新统一层，存量逐步纳入
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_return_any = false
+check_untyped_defs = false
+
+[[tool.mypy.overrides]]
+module = ["core.browser_spec", "core.sensetime_sidebar", "core.store", "core.settings_model"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+
+# ---------------------------------------------------------------------------
+# import-linter：依赖方向强制（第三道闸）
+# core 是唯一核心层，只许由外向内依赖：tools/ui_server -> core；
+# core 内部：平台层（drivers/async_driver/archive）-> 基础层
+# （browser_spec/store/settings/sessions），基础层禁止反向依赖平台层。
+# ---------------------------------------------------------------------------
+[tool.importlinter]
+root_package = "core"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "core 基础层不得依赖平台层"
+type = "forbidden"
+source_modules = ["core.browser_spec", "core.store", "core.settings_model",
+                  "core.sessions", "core.errors"]
+forbidden_modules = ["core.async_driver", "core.archive", "core.drivers", "core.hub"]
+
+[[tool.importlinter.contracts]]
+name = "core 不得依赖 ui_server/tools"
+type = "forbidden"
+source_modules = ["core"]
+forbidden_modules = ["ui_server", "tools"]
+
+# ---------------------------------------------------------------------------
+# pytest：配置统一收进 pyproject.toml（原 pytest.ini 已合并删除）
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+markers = [
+    "browser: 需要真实浏览器/网络的集成测试（默认跳过，用 -m browser 手动跑）",
+    "mock: mock LLM 网站自测（不打真上游；起浏览器，重，用 -m mock 手动跑）",
+]
+addopts = "-m \"not browser and not mock\""
+testpaths = ["tests"]

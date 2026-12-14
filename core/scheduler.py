@@ -14,7 +14,6 @@ import threading
 import time
 
 
-
 # ============ 冷却（Cooldown）============
 class Cooldown:
     """平台错误冷却：mark_error 后冷却 cooldown_sec 不打该平台。"""

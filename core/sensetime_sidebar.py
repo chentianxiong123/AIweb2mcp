@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 HIST_ITEM = '[class*="chat-history-item"]'
 HIST_CONTENT = '[class*="chat-history-item-content"]'
@@ -33,7 +34,7 @@ _OK_TEXT = "确定"
 _CANCEL_TEXT = "取消"
 
 
-async def _has_visible_title(page) -> bool:
+async def _has_visible_title(page: Any) -> bool:
     """侧边栏是否已有可见非空标题（历史列表加载完成的信号）。"""
     items = page.locator(HIST_ITEM)
     n = await items.count()
@@ -44,12 +45,12 @@ async def _has_visible_title(page) -> bool:
                 continue
             if (await el.inner_text()).strip():
                 return True
-        except Exception:  # noqa: BLE001 - 元素 detach 属预期
+        except Exception:
             continue
     return False
 
 
-async def ensure_side_open(page) -> None:
+async def ensure_side_open(page: Any) -> None:
     """确保侧边栏已展开且历史列表加载完成。
 
     已展开（可见标题已存在）直接返回，不重复点（重复点会把已展开的收起）。
@@ -60,24 +61,24 @@ async def ensure_side_open(page) -> None:
         try:
             if await _has_visible_title(page):
                 return
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         for cx, cy in EXPAND_POINTS:
             try:
                 await page.mouse.click(cx, cy)
                 break
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         for _ in range(12):
             try:
                 if await _has_visible_title(page):
                     return
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
             await asyncio.sleep(1.0)
 
 
-async def visible_titles(page) -> list[str]:
+async def visible_titles(page: Any) -> list[str]:
     """侧边栏可见项标题：可见 + 非空 + 按文本去重（虚拟滚动占位除外）。"""
     await ensure_side_open(page)
     items = page.locator(HIST_ITEM)
@@ -90,7 +91,7 @@ async def visible_titles(page) -> list[str]:
             if not await el.is_visible():
                 continue
             txt = (await el.inner_text()).strip()
-        except Exception:  # noqa: BLE001 - 元素可能已 detach
+        except Exception:
             continue
         if not txt or txt in seen:
             continue
@@ -99,7 +100,7 @@ async def visible_titles(page) -> list[str]:
     return out
 
 
-async def delete_one(page, kw: str) -> str:
+async def delete_one(page: Any, kw: str) -> str:
     """删一条标题匹配（kw 为空=首条）的会话。
 
     返回明确状态：'deleted' / 'no-item' / 'no-del-icon' /
@@ -151,7 +152,7 @@ async def delete_one(page, kw: str) -> str:
     return "deleted"
 
 
-async def count_visible(page) -> int:
+async def count_visible(page: Any) -> int:
     """当前侧边栏可见会话条目数（含虚拟滚动重复渲染，不去重）。"""
     return await page.evaluate(
         "() => [...document.querySelectorAll('[class*=\"chat-history-item\"]')]"

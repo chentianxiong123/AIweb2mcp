@@ -8,8 +8,8 @@ core.sensetime_sidebar，页面走 core.hub。禁止在此复制实现。
   ./venv/bin/python tools/list_sensetime_sessions.py           # 全部列出
   ./venv/bin/python tools/list_sensetime_sessions.py <关键词>  # 只列标题含关键词
 """
-import sys
 import asyncio
+import sys
 
 sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
 from core.hub import BrowserHub

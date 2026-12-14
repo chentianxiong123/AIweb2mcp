@@ -13,27 +13,24 @@ import time
 
 from playwright.async_api import Locator, Page
 
-from core.platform import IS_MACOS
-
-from core.config import Provider, selector_candidates
 from core import sysapi
-from core.sensetime_sidebar import (
-    HIST_ITEM as _SIDEBAR_HIST_ITEM,
-    ensure_side_open as _sidebar_ensure_open,
-    visible_titles as _sidebar_visible_titles,
-)
+from core.config import Provider, selector_candidates
 from core.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
-    CaptchaError,
     FALLBACK_STABLE,
-    SelectorError,
-    SessionLostError,
     STABLE_ROUNDS,
     TYPING_DELAY,
     TYPING_MAX_LEN,
+    CaptchaError,
+    SelectorError,
+    SessionLostError,
     UploadError,
 )
+from core.platform import IS_MACOS
+from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_HIST_ITEM
+from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
+from core.sensetime_sidebar import visible_titles as _sidebar_visible_titles
 
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
@@ -194,7 +191,7 @@ class _ReentrantLock:
         self._owner = None
         self._count = 0
 
-    async def __aenter__(self) -> "_ReentrantLock":
+    async def __aenter__(self) -> _ReentrantLock:
         if self._owner is asyncio.current_task():
             self._count += 1
             return self
@@ -252,7 +249,7 @@ class AsyncWebDriver:
                 try:
                     if await c.is_visible():
                         return c
-                except Exception:  # noqa: BLE001 - 元素可能已 detach
+                except Exception:
                     continue
             if self.p.pick_largest_input and count > 1:
                 return await self._largest(loc)
@@ -278,7 +275,7 @@ class AsyncWebDriver:
             loc = self.page.locator(sel)
             try:
                 count = await loc.count()
-            except Exception:  # noqa: BLE001 - 非法 selector 跳过
+            except Exception:
                 continue
             if count == 0:
                 continue
@@ -286,7 +283,7 @@ class AsyncWebDriver:
             try:
                 if await c.is_visible():
                     return c
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
         return None
 
@@ -303,7 +300,7 @@ class AsyncWebDriver:
                 await btn.click()
                 await self._wait_input_ready()
                 return
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         try:
             # macOS 的 Command 键在 Playwright 里是 Meta；配置里统一写 Control
@@ -312,7 +309,7 @@ class AsyncWebDriver:
                 shortcut = "Meta+" + shortcut[len("Control+"):]
             await self.page.keyboard.press(shortcut)
             await self._wait_input_ready()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     async def _wait_input_ready(self) -> None:
@@ -326,7 +323,7 @@ class AsyncWebDriver:
             if box is not None:
                 await box.wait_for(state="visible", timeout=10000)
                 await box.wait_for(state="enabled", timeout=5000)
-        except Exception:  # noqa: BLE001 - 等不到就交由 send() 再等/报错，不在这崩
+        except Exception:
             pass
 
     async def _human_click(self, box: Locator) -> None:
@@ -361,7 +358,7 @@ class AsyncWebDriver:
                     await asyncio.sleep(random.uniform(0.008, 0.02))
                 await cdp.send("Input.dispatchMouseEvent", {
                     "type": "mouseMoved", "x": tx, "y": ty})
-            except Exception:  # noqa: BLE001 - 轨迹失败回退普通点击
+            except Exception:
                 pass
             await box.click()
 
@@ -378,7 +375,7 @@ class AsyncWebDriver:
         # 事件驱动等模型选择器出现（页面渲染），不再立即 count 猜（会误判）
         try:
             await self.page.wait_for_selector(selector, timeout=8000)
-        except Exception as exc:  # noqa: BLE001 - 模型选择器没出现 → 明确报错
+        except Exception as exc:
             raise SelectorError(
                 f"平台 {self.p.key} 未找到模型「{model}」的切换元素: {selector!r}"
             ) from exc
@@ -418,7 +415,7 @@ class AsyncWebDriver:
             # 状态感知：读当前选中值，等于目标就跳过（幂等）
             try:
                 cur = (await self.page.locator(open_sel).first.inner_text()).strip()
-            except Exception:  # noqa: BLE001 - 读不到当前值就照常点
+            except Exception:
                 cur = ""
             if cur and cur == str(val).strip():
                 continue
@@ -498,7 +495,7 @@ class AsyncWebDriver:
         但生产路径（send 前后）输入框必然存在。
         """
         return await self.page.evaluate(
-            """(sel) => {
+            r"""(sel) => {
               const cards = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
               if (!cards.length) return [];
               const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(e => e.offsetParent);
@@ -661,7 +658,7 @@ class AsyncWebDriver:
         try:
             await box.wait_for(state="visible", timeout=15000)
             await box.wait_for(state="enabled", timeout=10000)
-        except Exception:  # noqa: BLE001 - 不可见也尝试点击（回退）
+        except Exception:
             pass
         # 整个输入序列（点击输入框/打字/按发送）都是浏览器级输入 → 全局串行。
         # 可重入锁：_human_click 内部还会再进锁（不嵌套死锁）。
@@ -702,7 +699,7 @@ class AsyncWebDriver:
                 await self.page.wait_for_selector(
                     " | ".join(f"{s} >> visible=true" for s in ready),
                     state="visible", timeout=20000)
-            except Exception:  # noqa: BLE001 - 都没出现不阻塞（后续自己报错）
+            except Exception:
                 pass
         # 删掉旧的固定 wait_for_timeout(3000)：ready_selector 已事件驱动等过页面就绪，
         # 这 3 秒是猜时间冗余（ready 出现就浪费，没出现也救不了）。
@@ -756,10 +753,10 @@ class AsyncWebDriver:
                 try:
                     if await locs.nth(i).is_visible():
                         return True
-                except Exception:  # noqa: BLE001 - 元素可能已 detach
+                except Exception:
                     continue
             return False
-        except Exception:  # noqa: BLE001
+        except Exception:
             return False
 
     async def _messages_text(self) -> str:
@@ -809,7 +806,7 @@ class AsyncWebDriver:
         # 稍后挂上。这里短暂重试等它出现（最多 ~3s），避免判定完成后立即读 → SELECTOR_MISS。
         try:
             await loc.first.wait_for(state="attached", timeout=3000)
-        except Exception:  # noqa: BLE001 - 等不到就按配置缺失报错
+        except Exception:
             pass
         if await loc.count() == 0:
             raise SelectorError(
@@ -958,7 +955,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 if not await el.is_visible():
                     continue
                 txt = (await el.inner_text()).strip()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 continue
             # 前缀匹配（侧边栏截断标题 → 完整 prompt 以它开头）
             if txt and (title.startswith(txt) or txt in title):
@@ -966,7 +963,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 try:
                     await self.page.wait_for_selector(self._STOP, state="hidden",
                                                       timeout=30000)
-                except Exception:  # noqa: BLE001 - Stop 没出现（非生成中）→ 直接读
+                except Exception:
                     pass
                 return True
         return False
@@ -983,7 +980,7 @@ class SenseTimeDriver(AsyncWebDriver):
         cur = ""
         try:
             cur = await self._current_title()
-        except Exception:  # noqa: BLE001 - 读不到就走点击路径
+        except Exception:
             cur = ""
         if cid and cur == cid:
             # 已停在目标会话（hub 常驻页）：不点侧边栏（懒加载+off-screen 会超时）
@@ -1042,7 +1039,7 @@ class SenseTimeDriver(AsyncWebDriver):
                         txt = await els.nth(i).inner_text()
                         if txt and txt.strip():
                             return
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         continue
             await asyncio.sleep(1.0)
 
@@ -1134,7 +1131,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 try:
                     await self.page.keyboard.press("Escape")
                     await self.page.wait_for_timeout(200)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     pass
             # 最终验证（不兜底：切不到位就抛错，明确报）
             final = await _is_selected()

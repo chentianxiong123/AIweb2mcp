@@ -42,7 +42,7 @@ def login_active() -> bool:
     try:
         raw = json.loads(MARKER.read_text(encoding="utf-8"))
         pid = int(raw.get("pid") or 0)
-    except Exception:  # noqa: BLE001 - 文件损坏/不存在
+    except Exception:
         return False
     if not _pid_alive(pid):
         try:

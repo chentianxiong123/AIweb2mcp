@@ -45,7 +45,7 @@ class SessionPool:
     def _load(self) -> dict[str, dict]:
         try:
             m = json.loads(self._path.read_text(encoding="utf-8"))
-        except Exception:  # noqa: BLE001 - 无文件/损坏 → 空池
+        except Exception:
             return {}
         return {str(k): dict(v) for k, v in m.items() if isinstance(v, dict)}
 
@@ -54,7 +54,7 @@ class SessionPool:
             self._path.parent.mkdir(parents=True, exist_ok=True)
             self._path.write_text(json.dumps(self._m, ensure_ascii=False, indent=2),
                                   encoding="utf-8")
-        except Exception:  # noqa: BLE001 - 写失败不阻塞（内存仍可用）
+        except Exception:
             pass
 
     # ---- 查询 ----

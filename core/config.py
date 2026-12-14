@@ -7,25 +7,13 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-ROOT: Path = Path(__file__).resolve().parent.parent
-# 数据/平台文件路径可用环境变量覆盖（测试搭 mock 网站时用隔离目录，不碰真实数据）
-DATA_DIR: Path = Path(os.environ.get("AIWEB2MCP_DATA_DIR", ROOT / "data"))
-PROFILES_DIR: Path = Path(
-    os.environ.get("AIWEB2MCP_PROFILES_DIR", DATA_DIR / "profiles")
-)
-LOGS_DIR: Path = DATA_DIR / "logs"
-# profile 根目录可配置（默认 data/profiles）：单一目录 <browser>/，Chrome 直接在里头跑、
-# 直接读写登录态。没有种子/副本/软链那套（已彻底废弃）。
-PLATFORM_DATA: Path = Path(
-    os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "platforms_data.json")
-)
+from core.settings_model import Settings
+from core.store import DATA_DIR, LOGS_DIR, PLATFORM_DATA, PROFILES_DIR, ROOT, read_json, write_json  # noqa: F401  (re-export)
 
-for _d in (DATA_DIR, PROFILES_DIR, LOGS_DIR):
-    _d.mkdir(parents=True, exist_ok=True)
+# 路径常量唯一定义在 core.store；此处 re-export 供历史 import 路径兼容。
 
 
 @dataclass
@@ -96,7 +84,7 @@ class Provider:
     upload_box_selector: str = ""
 
     @classmethod
-    def from_json(cls, key: str, data: dict) -> "Provider":
+    def from_json(cls, key: str, data: dict) -> Provider:
         p = cls(key=key)
         for k, v in data.items():
             if hasattr(p, k) and k not in ("key",):
@@ -335,69 +323,34 @@ def get_provider(key: str) -> Provider:
 # ---------------------------------------------------------------------------
 
 SETTINGS_FILE: Path = DATA_DIR / "settings.json"
-DEFAULT_SETTINGS = {
-    # 服务监听（控制面板改后需重启服务生效；命令行参数优先）
-    "host": "127.0.0.1",    # 127.0.0.1=仅本地 / 0.0.0.0=全网可访问
-    "port": 8789,
-    # 浏览器
-    "browser": "chrome",
-    "headless": False,
-    "mode": "persistent",  # persistent=自带profile / cdp=连真浏览器
-    "connect_cdp": "",      # CDP 地址，mode=cdp 时用，如 http://127.0.0.1:9222
-    # 行为
-    "min_interval": 5.0,     # 提问最小间隔（秒，风控：串行+随机延迟）
-    "max_interval": 15.0,    # 提问最大间隔（秒，随机上限）
-    "timeout": 180.0,        # 等回答超时（秒）；正常 10~15s，留足上游波动余量
-    # 系统通知（细分：验证码必须人工处理，成功/失败可静音）
-    "notify": True,           # 总开关（false = 全部静音）
-    "notify_captcha": True,   # 验证码（需要人工）
-    "notify_success": False,  # 成功（默认静音，不打扰）
-    "notify_failure": True,   # 失败（需要关注）
-    "max_log": 10000,        # 任务日志保留条数
-    "idle_token_ttl": 1.0,   # calls=0（从没提问过）的空 token 多少小时后自动清（0=不清）
-    "password": "",          # 访问密码（空=不启用）
-    "mcp_auth": "off",       # MCP 鉴权开关：off=不鉴权 / on=需 Bearer 密码（需 password 非空）
-    "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
-    # 界面（前端即时生效）
-    "theme": "system",      # light / dark / system
-    "language": "zh-CN",    # zh-CN / en
-}
-ALLOWED_BROWSERS = ("chrome", "msedge", "chromium")
-ALLOWED_MODES = ("persistent", "cdp")
-ALLOWED_THEMES = ("light", "dark", "system")
-ALLOWED_LANGUAGES = ("zh-CN", "en")
+# 兼容旧名：设置模式与默认值唯一定义在 core.settings_model.Settings
+DEFAULT_SETTINGS = Settings().model_dump()
 
 
 def _settings() -> dict:
+    """读盘上设置并套默认值；文件不存在/损坏时回退全默认（不抛，界面不能因配置损坏全崩）。"""
     try:
-        return {**DEFAULT_SETTINGS, **json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))}
-    except Exception:  # noqa: BLE001 - 设置损坏回退默认
+        return {**DEFAULT_SETTINGS, **read_json(SETTINGS_FILE)}
+    except Exception:
         return dict(DEFAULT_SETTINGS)
 
 
 def _save_settings(s: dict) -> None:
-    SETTINGS_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(SETTINGS_FILE, s)
+
+
+def _update(**kw) -> None:
+    """校验后写（Pydantic 模式拦截非法值：明确抛 ValidationError，不静默修正）。"""
+    model = Settings(**{**_settings(), **kw})
+    _save_settings(model.model_dump())
 
 
 def get_browser() -> str:
     return _settings()["browser"]
 
 
-def profile_dir() -> Path:
-    """唯一 profile 目录（Chrome 直接跑这里，登录态也存这里）。
-
-    没有种子/工作副本/软链——那套已彻底废弃删除。
-    """
-    name = get_browser()
-    return PROFILES_DIR / ("chromium" if name == "chromium" else name)
-
-
 def set_browser(value: str) -> None:
-    if value not in ALLOWED_BROWSERS:
-        raise ValueError(f"不支持的浏览器: {value}（可选: {ALLOWED_BROWSERS}）")
-    s = _settings()
-    s["browser"] = value
-    _save_settings(s)
+    _update(browser=value)
 
 
 def get_headless() -> bool:
@@ -405,45 +358,35 @@ def get_headless() -> bool:
 
 
 def set_headless(flag: bool) -> None:
-    s = _settings()
-    s["headless"] = bool(flag)
-    _save_settings(s)
+    _update(headless=bool(flag))
 
 
 def get_cdp_url() -> str:
-    """CDP 连接地址；非空 = 连接已打开的真浏览器（复用其登录态）。"""
+    """CDP 地址；非空 = 连接已打开的真浏览器（复用其登录态）。"""
     return str(_settings().get("connect_cdp", ""))
 
 
 def set_cdp_url(url: str) -> None:
-    s = _settings()
-    s["connect_cdp"] = url.strip()
-    _save_settings(s)
+    _update(connect_cdp=url.strip())
 
 
 def get_idle_token_ttl() -> float:
-    """calls=0（从没提问过）的空 token 多少小时后自动清（小时，0=不清理）。"""
+    """calls=0 空 token 多少小时后自动清（0=不清理）。"""
     return float(_settings().get("idle_token_ttl", 1.0))
 
 
 def set_idle_token_ttl(hours: float) -> None:
-    s = _settings()
-    s["idle_token_ttl"] = max(0.0, float(hours))
-    _save_settings(s)
+    _update(idle_token_ttl=max(0.0, float(hours)))
 
 
 def get_mode() -> str:
     """运行模式：persistent=自带profile / cdp=连真浏览器。"""
     m = str(_settings().get("mode", "persistent"))
-    return m if m in ALLOWED_MODES else "persistent"
+    return m if m in ("persistent", "cdp") else "persistent"
 
 
 def set_mode(value: str) -> None:
-    if value not in ALLOWED_MODES:
-        raise ValueError(f"不支持的模式: {value}（可选: {ALLOWED_MODES}）")
-    s = _settings()
-    s["mode"] = value
-    _save_settings(s)
+    _update(mode=value)
 
 
 def get_interval() -> tuple[float, float]:
@@ -457,10 +400,7 @@ def get_interval() -> tuple[float, float]:
 
 
 def set_interval(min_sec: float, max_sec: float) -> None:
-    s = _settings()
-    s["min_interval"] = float(min_sec)
-    s["max_interval"] = float(max_sec)
-    _save_settings(s)
+    _update(min_interval=float(min_sec), max_interval=float(max_sec))
 
 
 def get_timeout() -> float:
@@ -469,11 +409,7 @@ def get_timeout() -> float:
 
 
 def set_timeout(sec: float) -> None:
-    if sec < 10:
-        raise ValueError("超时不能小于 10 秒")
-    s = _settings()
-    s["timeout"] = float(sec)
-    _save_settings(s)
+    _update(timeout=float(sec))
 
 
 # ---- 监听 / 通知 / 日志 / 界面 ----
@@ -498,15 +434,14 @@ def get_notify_flags() -> dict:
 
 
 def set_notify_flags(d: dict) -> None:
-    s = _settings()
-    for k in ("notify", "notify_captcha", "notify_success", "notify_failure"):
-        if k in d:
-            s[k] = bool(d[k])
-    _save_settings(s)
+    kw = {k: bool(d[k]) for k in
+          ("notify", "notify_captcha", "notify_success", "notify_failure") if k in d}
+    if kw:
+        _update(**kw)
 
 
 def set_notify(on: bool) -> None:
-    s = _settings(); s["notify"] = bool(on); _save_settings(s)
+    _update(notify=bool(on))
 
 
 def get_max_log() -> int:
@@ -514,31 +449,25 @@ def get_max_log() -> int:
 
 
 def set_max_log(n: int) -> None:
-    if n < 100:
-        raise ValueError("日志条数不能小于 100")
-    s = _settings(); s["max_log"] = int(n); _save_settings(s)
+    _update(max_log=int(n))
 
 
 def get_theme() -> str:
     v = str(_settings().get("theme", "system"))
-    return v if v in ALLOWED_THEMES else "system"
+    return v if v in ("light", "dark", "system") else "system"
 
 
 def set_theme(v: str) -> None:
-    if v not in ALLOWED_THEMES:
-        raise ValueError(f"主题必须是 {ALLOWED_THEMES}")
-    s = _settings(); s["theme"] = v; _save_settings(s)
+    _update(theme=v)
 
 
 def get_language() -> str:
     v = str(_settings().get("language", "zh-CN"))
-    return v if v in ALLOWED_LANGUAGES else "zh-CN"
+    return v if v in ("zh-CN", "en") else "zh-CN"
 
 
 def set_language(v: str) -> None:
-    if v not in ALLOWED_LANGUAGES:
-        raise ValueError(f"语言必须是 {ALLOWED_LANGUAGES}")
-    s = _settings(); s["language"] = v; _save_settings(s)
+    _update(language=v)
 
 
 def get_password() -> str:
@@ -551,11 +480,11 @@ def get_mcp_auth() -> str:
 
 
 def set_mcp_auth(v: str) -> None:
-    s = _settings(); s["mcp_auth"] = v if v in ("off", "on") else "off"; _save_settings(s)
+    _update(mcp_auth=v if v in ("off", "on") else "off")
 
 
 def set_password(v: str) -> None:
-    s = _settings(); s["password"] = str(v); _save_settings(s)
+    _update(password=str(v))
 
 
 def get_ip_whitelist() -> list[str]:
@@ -563,11 +492,13 @@ def get_ip_whitelist() -> list[str]:
 
 
 def set_ip_whitelist(v: str) -> None:
-    s = _settings(); s["ip_whitelist"] = str(v); _save_settings(s)
+    _update(ip_whitelist=str(v))
 
 
+def profile_dir() -> Path:
+    """唯一 profile 目录（Chrome 直接跑这里，登录态也存这里；切换浏览器互不影响）。
 
-def profile_dir() -> str:
-    """当前浏览器对应的持久化 profile 目录（切换浏览器互不影响）。"""
+    没有种子/工作副本/软链——那套已彻底废弃删除。
+    """
     name = get_browser()
-    return str(PROFILES_DIR / ("chromium" if name == "chromium" else name))
+    return PROFILES_DIR / ("chromium" if name == "chromium" else name)

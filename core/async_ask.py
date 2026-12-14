@@ -12,11 +12,10 @@ import asyncio
 import random
 import time
 
-from core import sessions, sysapi
-from core import tasks
+from core import sessions, sysapi, tasks
+from core.config import get_headless, get_interval, get_provider
 from core.driver import LoginExpiredError, SessionLostError
 from core.drivers import get_driver
-from core.config import get_headless, get_interval, get_provider
 from core.hub import BrowserHub
 from core.scheduler import scheduler
 from core.task_gate import gate
@@ -52,7 +51,7 @@ async def _open_ready_async(page, provider) -> None:
             await page.locator(provider.ready_selector).first.wait_for(
                 state="visible", timeout=30000
             )
-        except Exception:  # noqa: BLE001 - 就绪缺失不阻塞
+        except Exception:
             pass
 
 
@@ -107,8 +106,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 if (entry.get("url") or cid) and not await drv.session_alive():
                     sessions.pool.delete(consumer)
                     raise SessionLostError(
-                        f"token 绑定的上游会话已失效（被删/过期），已自动解绑。"
-                        f"请重新握手拿新 token。")
+                        "token 绑定的上游会话已失效（被删/过期），已自动解绑。"
+                        "请重新握手拿新 token。")
 
                 # 提问前检查登录态：掉登录就明确报错，不静默等到超时
                 if not await drv.check_logged_in():
@@ -155,8 +154,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                                consumer=consumer, client_name=client_name, model=model)
                 return {"answer": answer, "conversation_id": result_cid,
                         "platform": platform, "model": model}
-            except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
-                from core.driver import UploadError, BundlerError
+            except Exception as exc:
+                from core.driver import BundlerError, UploadError
                 # 文件校验/打包失败是本地错误，不该触发平台冷却（商汤没收到请求）
                 if not isinstance(exc, (UploadError, BundlerError)):
                     scheduler.on_error(platform)

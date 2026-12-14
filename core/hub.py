@@ -15,9 +15,9 @@ from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
 
+from core.async_driver import AsyncWebDriver
 from core.browser import STEALTH, channel
 from core.browser_spec import persistent_context_kwargs
-from core.async_driver import AsyncWebDriver
 from core.config import (
     DATA_DIR,
     get_browser,
@@ -39,7 +39,7 @@ STATE_FILE = DATA_DIR / "state.json"
 def _state() -> dict:
     try:
         return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - 无状态文件则默认
+    except Exception:
         return {"login": {}, "enabled": {}}
 
 
@@ -57,7 +57,7 @@ def enabled_platforms() -> list[str]:
 class BrowserHub:
     """单例常驻浏览器：每平台一个 page，平台锁隔离，enabled 平台才建 page。"""
 
-    _instance: "BrowserHub | None" = None
+    _instance: BrowserHub | None = None
 
     def __init__(self) -> None:
         self._pw = None
@@ -84,7 +84,7 @@ class BrowserHub:
         return self._op_lock_obj
 
     @classmethod
-    def instance(cls) -> "BrowserHub":
+    def instance(cls) -> BrowserHub:
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
@@ -94,7 +94,7 @@ class BrowserHub:
     def _alive(self) -> bool:
         try:
             return self._context is not None and len(self._context.pages) >= 0
-        except Exception:  # noqa: BLE001 - 断开一律视为不可用
+        except Exception:
             return False
 
     async def start(self) -> None:
@@ -111,7 +111,7 @@ class BrowserHub:
         for key in enabled_platforms():
             try:
                 await self._ensure_page_locked(key)
-            except Exception as exc:  # noqa: BLE001 - 单平台失败不阻断
+            except Exception as exc:
                 print(f"[hub] 启动 {key} page 失败: {str(exc)[:100]}")
 
     async def _launch(self) -> None:
@@ -151,7 +151,7 @@ class BrowserHub:
                 if old is not None and not old.is_closed():
                     try:
                         await old.close()
-                    except Exception:  # noqa: BLE001
+                    except Exception:
                         pass
             # 浏览器没起来就先起（在锁内调锁内版，否则 asyncio.Lock 非重入会死锁）
             if self._context is None or not self._alive():
@@ -181,7 +181,7 @@ class BrowserHub:
                         "url": pg.url,
                         "closed": pg.is_closed(),
                     })
-        except Exception:  # noqa: BLE001 - 状态查询不该抛
+        except Exception:
             running = False
         return {
             "running": running,
@@ -210,7 +210,7 @@ class BrowserHub:
             try:
                 await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
                 return page
-            except Exception:  # noqa: BLE001 - 导航失败则重建
+            except Exception:
                 pass
         if self._context is None or not self._alive():
             # 调用方（ensure_page）已保证浏览器就绪；这里不再取锁（防死锁）
@@ -229,7 +229,7 @@ class BrowserHub:
         await self._hide_window_locked(page)
         try:
             await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
-        except Exception:  # noqa: BLE001 - 导航失败不阻断（登录页/网络异常）
+        except Exception:
             pass
         return page
 
@@ -259,7 +259,7 @@ class BrowserHub:
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 return page
-            except Exception:  # noqa: BLE001 - 导航失败则重建
+            except Exception:
                 pass
         # 新建辅助页（不复用初始 about:blank——那是要留给第一个提问页的）
         if self._context is None or not self._alive():
@@ -269,7 +269,7 @@ class BrowserHub:
         await self._hide_window_locked(page)
         try:
             await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-        except Exception:  # noqa: BLE001 - 导航失败不阻断
+        except Exception:
             pass
         return page
 
@@ -283,7 +283,7 @@ class BrowserHub:
         if page is not None and not page.is_closed():
             try:
                 await page.close()
-            except Exception:  # noqa: BLE001 - 页面可能已崩，忽略
+            except Exception:
                 pass
 
     async def _hide_window_locked(self, page: Page) -> None:
@@ -296,7 +296,7 @@ class BrowserHub:
                 "bounds": {"left": 99999, "top": 0},
             })
             await cdp.detach()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
 
     async def check_login(self, key: str) -> dict:
@@ -329,7 +329,7 @@ class BrowserHub:
             page = await self._context.new_page()
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-            except Exception:  # noqa: BLE001 - 导航失败仍保留 tab（登录墙/网络异常）
+            except Exception:
                 pass
             return {"url": page.url, "opened": True}
 
@@ -343,12 +343,12 @@ class BrowserHub:
             try:
                 if self._context is not None:
                     await self._context.close()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 pass
         try:
             if self._pw is not None:
                 await self._pw.stop()
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
         self._context = None
         self._browser = None

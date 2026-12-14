@@ -183,8 +183,8 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
     if not token:
         return NEED_TOKEN
 
-    from core.sessions import pool
     from core.scheduler import scheduler
+    from core.sessions import pool
 
     # ---- 源码打包：下游传内容 → 服务端合并成一个 txt（**不落盘**，内存 FilePayload 直传）----
     bundler = None

@@ -110,7 +110,7 @@ class Bundler:
         if self._temp_path:
             try:
                 self._temp_path.unlink(missing_ok=True)
-            except Exception:  # noqa: BLE001 - 删除失败不阻断（临时文件）
+            except Exception:
                 pass
             self._temp_path = None
         self._staged.clear()
