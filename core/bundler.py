@@ -91,7 +91,7 @@ class Bundler:
         for name in sorted(self._staged):
             parts.append(_HEADER.format(name=name))
             parts.append(self._staged[name].decode("utf-8", errors="replace"))
-        return "\n\n".join(parts)
+        return "\ufeff" + "\n\n".join(parts)
 
     def write_temp(self, prefix: str = "aiweb2mcp_bundler_") -> Path:
         """合并结果临时落盘（Playwright set_files 需要真实路径）。

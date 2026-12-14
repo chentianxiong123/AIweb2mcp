@@ -156,8 +156,11 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 return {"answer": answer, "conversation_id": result_cid,
                         "platform": platform, "model": model}
             except Exception as exc:  # noqa: BLE001 - 失败冷却该平台
-                scheduler.on_error(platform)
-                sysapi.notify(platform, False)
+                from core.driver import UploadError, BundlerError
+                # 文件校验/打包失败是本地错误，不该触发平台冷却（商汤没收到请求）
+                if not isinstance(exc, (UploadError, BundlerError)):
+                    scheduler.on_error(platform)
+                    sysapi.notify(platform, False)
                 # 环境修复（非兜底）：本次照常报错，但把 page 标记不健康，
                 # 下次请求前重建——不让下一次复用可能僵死的 page。
                 hub.mark_unhealthy(platform)
