@@ -63,7 +63,9 @@ warn_return_any = false
 check_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["core.browser_spec", "core.sensetime_sidebar", "core.store", "core.settings_model", "core.state_store", "core.platforms", "core.waiting"]
+# 全 core 硬卡（32 文件零错已验证）：统一层额外要求函数签名完整标注
+module = ["core.browser_spec", "core.sensetime_sidebar", "core.store", "core.settings_model",
+          "core.state_store", "core.platforms", "core.waiting", "core.selectors_sensetime"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 

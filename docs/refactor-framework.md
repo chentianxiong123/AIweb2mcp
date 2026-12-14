@@ -75,3 +75,14 @@
   api/ 包 8 个域文件各一 Router 共 48 路由；static catch-all 最后挂载
   （顺序契约，防吞其余域路由）。路由总数与拆分前一致，160 测试兜底。
 - mypy 覆盖扩至统一层 7 模块（--follow-imports=skip 口径零错）。
+
+## 收官轮完成（选择器唯一定义 + mypy 全量硬卡）
+
+- 选择器收编：新增 core/selectors_sensetime.py 唯一定义商汤全部 DOM 选择器；
+  async_driver 与 archive 的类属性与 JS 内联字面量全部改引用/参数注入（JS 内
+  不再出现裸选择器字符串）；observer cfg 增 userSel 项由子类注入。
+- mypy 全量：core+api+ui_server 共 42 文件 follow-imports 跟随零错，
+  overrides 覆盖面扩至统一层 8 模块并要求签名完整。
+- 顺带修存量真问题：cookies.remove_cookies 在当前 Playwright 不存在
+  （运行时必错）改 clear_cookies 真实 API；wait_for(state="enabled") 非法值
+  改 wait_until(is_enabled) 谓词；observer cfg 残留死变量清理。

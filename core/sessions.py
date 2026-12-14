@@ -24,6 +24,7 @@
 
 from __future__ import annotations
 
+import builtins
 import threading
 import time
 from pathlib import Path
@@ -43,7 +44,7 @@ class SessionPool:
 
     def _load(self) -> dict[str, dict]:
         try:
-            m = read_json(self._path)
+            m: dict = read_json(self._path)
         except Exception:
             return {}
         return {str(k): dict(v) for k, v in m.items() if isinstance(v, dict)}
@@ -73,7 +74,7 @@ class SessionPool:
 
     def list(self) -> list[dict]:
         with self._lock:
-            out = []
+            out: list[dict] = []
             for k, v in self._m.items():
                 item = dict(v)
                 item["key"] = k
@@ -140,7 +141,7 @@ class SessionPool:
         with self._lock:
             return len(self._m)
 
-    def prune_idle(self) -> list[str]:
+    def prune_idle(self) -> builtins.list[str]:  # 类方法名 list 遮蔽 builtin，全路径避遮蔽
         """惰性清理：删掉 calls=0（从没提问过）且创建超过 TTL 的空 token。
 
         calls=0 的 token = 握手过但 agent 从没用（商汤/秘塔侧都没建会话，无上下文），

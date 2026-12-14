@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
@@ -48,9 +49,9 @@ class BrowserHub:
     _instance: BrowserHub | None = None
 
     def __init__(self) -> None:
-        self._pw = None
+        self._pw: Any = None
         self._context: BrowserContext | None = None
-        self._browser = None
+        self._browser: Any = None
         self._cdp = False
         self._pages: dict[str, Page] = {}
         # 辅助页池：归档 / 登录检测用，与提问页 _pages 隔离。
@@ -106,11 +107,13 @@ class BrowserHub:
         self._pw = await async_playwright().start()
         if get_mode() == "cdp" and get_cdp_url():
             self._cdp = True
+            assert self._pw is not None
             self._browser = await self._pw.chromium.connect_over_cdp(get_cdp_url())
             self._context = self._browser.contexts[0] if self._browser.contexts else await self._browser.new_context()
         else:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
+            assert self._pw is not None
             self._context = await self._pw.chromium.launch_persistent_context(
                 **persistent_context_kwargs(
                     user_data_dir=str(profile_dir()),
@@ -204,14 +207,15 @@ class BrowserHub:
             # 调用方（ensure_page）已保证浏览器就绪；这里不再取锁（防死锁）
             raise RuntimeError(f"浏览器未启动，无法建 {key} 的 page")
         # 第一个平台复用 launch 时的初始页（不新建，否则可能关掉最后一页导致浏览器退出）
-        page = None
+        init_page: Page | None = None
         if not self._pages:
             for pg in list(self._context.pages):
                 if not pg.is_closed() and pg.url == "about:blank":
-                    page = pg
+                    init_page = pg
                     break
-        if page is None:
-            page = await self._context.new_page()
+        if init_page is None:
+            init_page = await self._context.new_page()
+        page = init_page
         self._pages[key] = page
         # 窗口持续性移出屏幕（一次性，不切来切去）：指纹不变
         await self._hide_window_locked(page)
@@ -277,6 +281,7 @@ class BrowserHub:
     async def _hide_window_locked(self, page: Page) -> None:
         """把窗口移出屏幕（一次性，指纹不变）。失败不阻断。"""
         try:
+            assert self._context is not None
             cdp = await self._context.new_cdp_session(page)
             win = await cdp.send("Browser.getWindowForTarget")
             await cdp.send(
@@ -317,6 +322,7 @@ class BrowserHub:
         if self._context is None or not self._alive():
             await self.start()
         async with self._op_lock():
+            assert self._context is not None
             page = await self._context.new_page()
             try:
                 await page.goto(url, wait_until="domcontentloaded", timeout=45000)

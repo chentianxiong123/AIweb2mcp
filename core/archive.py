@@ -30,6 +30,17 @@ from typing import Any
 
 from core.browser_spec import persistent_context_kwargs
 from core.config import DATA_DIR, Provider, get_provider
+from core.selectors_sensetime import (
+    MARKDOWN_TEXT,
+    MSG_CONTAINER,
+    REFERENCE_TITLE_MARK,
+    STOP_INDICATOR,
+    THINKING_BODY,
+    THINKING_CONTAINER,
+    USER_QUESTION,
+    WEBSEARCH_BAR,
+    WEBSEARCH_REF,
+)
 from core.sensetime_sidebar import HIST_CONTENT as _SIDEBAR_CONTENT
 from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
@@ -283,8 +294,8 @@ class SenseTimeAdapter(BaseAdapter):
     # 选择器唯一定义在 core.sensetime_sidebar；此处只作类级别名供本类引用
     _HIST_ITEM = _SIDEBAR_ITEM
     _HIST_CONTENT = _SIDEBAR_CONTENT
-    _MD = '[class*="MarkdownText"]'
-    _THINK = '[class*="Thinking_body" i]'  # 深度思考正文容器（实测 2026-12-10）
+    _MD = MARKDOWN_TEXT  # 唯一定义在 core.selectors_sensetime
+    _THINK = THINKING_BODY  # 深度思考正文容器（实测 2026-12-10）
     _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
 
     def __init__(self, platform: str | None = None, chat_url: str | None = None):
@@ -323,7 +334,7 @@ class SenseTimeAdapter(BaseAdapter):
             items = page.locator(self._HIST_ITEM)
             await items.nth(idx).click()
             # 事件驱动：等 Stop 消失（生成中 → 生成完），替代固定 sleep
-            stop_sel = '[class*="Stop_container"], [class*="Stop_mask"], [class*="Stop_right"]'
+            stop_sel = STOP_INDICATOR
             try:
                 await page.wait_for_selector(stop_sel, state="hidden", timeout=30000)
             except Exception:
@@ -341,7 +352,7 @@ class SenseTimeAdapter(BaseAdapter):
         商汤点侧边栏会话是异步切换：Stop 隐藏（或从未出现）后消息区还要时间
         渲染历史消息。不等就 _read_messages 会拿空 → 误报「无消息（DOM）」。
         """
-        sel = '[class*="content_msg-container"], [class*="PopUser_question-text"]'
+        sel = f"{MSG_CONTAINER}, {USER_QUESTION}"  # 唯一定义在 core.selectors_sensetime
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             n = await page.evaluate(f"""() => {{
@@ -388,23 +399,23 @@ class SenseTimeAdapter(BaseAdapter):
         逐条 reference-popover 向上 fiber 找 url prop，按 DOM 顺序得 wurls，交给
         _parse_sources 按索引回填。wurls 长度与来源条目一一对应；嗅探失败的条目留空。
         """
-        ref_sel = self.p.websearch_ref_selector or '[class*="reference-popover" i]'
+        ref_sel = self.p.websearch_ref_selector or WEBSEARCH_REF
         raw = await page.evaluate(
-            """(refSel) => {
+            """(refSel, userSel, barSel, msgSel, mdSel, thinkSel, thinkBoxSel, titleMark) => {
           const out = [];
           // user 消息：PopUser_question-text（同轮次挂上它自己的搜索面板 bar + URL 列表 wurls）
-          document.querySelectorAll('[class*="PopUser_question-text"]').forEach((c) => {
+          document.querySelectorAll(userSel).forEach((c) => {
             const text = ((c.innerText || '') + '').trim();
             if (!text) return;
             let bar = ''; let wurls = []; let sib = c.parentElement;
             for (let d = 0; d < 6 && sib; d++) {
-              const w = sib.querySelector('[class*="chatContentWebSearch"]');
+              const w = sib.querySelector(barSel);
               if (w && w.offsetParent) {
                 bar = (w.innerText || '').trim().slice(0, 4000);
                 w.querySelectorAll(refSel).forEach((it) => {
                   // 条目根 = 自身含 title 子元素的 reference-popover（排除 -title/-footer 子元素
                   // ——它们 class 含 'reference-popover' 子串会被 refSel 误匹配）
-                  if (!it.querySelector('[class*="reference-popover-title"]')) return;
+                  if (!it.querySelector('[class*="' + titleMark + '"]')) return;
                   let url = '';
                   const fk = Object.keys(it).find(function(k){ return k.indexOf('__reactFiber$') === 0; });
                   let fiber = fk ? it[fk] : null;
@@ -422,16 +433,16 @@ class SenseTimeAdapter(BaseAdapter):
             out.push({role: 'user', text: text.slice(0, 8000), bar: bar, wurls: wurls});
           });
           // assistant 消息：content_msg-container（有 MarkdownText）
-          document.querySelectorAll('[class*="content_msg-container"]').forEach((c) => {
-            const isMd = !!c.querySelector('[class*="MarkdownText"]');
+          document.querySelectorAll(msgSel).forEach((c) => {
+            const isMd = !!c.querySelector(mdSel);
             if (!isMd) return;
             const text = ((c.innerText || '') + '').trim();
-            const thinkIn = c.querySelector('[class*="Thinking_body"]');
+            const thinkIn = c.querySelector(thinkSel);
             let thinkText = thinkIn ? ((thinkIn.innerText || '').trim().slice(0, 8000)) : '';
             if (!thinkText) {
               let sib = c.parentElement;
               for (let d = 0; d < 3 && sib; d++) {
-                const tc = sib.querySelector('[class*="Thinking_container"] [class*="Thinking_body"]');
+                const tc = sib.querySelector(thinkBoxSel);
                 if (tc) { thinkText = (tc.innerText || '').trim().slice(0, 8000); break; }
                 sib = sib.parentElement;
               }
@@ -442,7 +453,16 @@ class SenseTimeAdapter(BaseAdapter):
           });
           return out;
         }""",
-            ref_sel,
+            [
+                ref_sel,
+                USER_QUESTION,
+                WEBSEARCH_BAR,
+                MSG_CONTAINER,
+                MARKDOWN_TEXT,
+                THINKING_BODY,
+                f"{THINKING_CONTAINER} {THINKING_BODY}",
+                REFERENCE_TITLE_MARK,
+            ],
         )
         msgs: list[dict] = []
         # 来源配对：user 消息收集时已同轮次抓到它自己的搜索面板文本（bar）+ 嗅探到的
@@ -556,11 +576,13 @@ class SenseTimeAdapter(BaseAdapter):
         if not sel:
             return
         n = await page.evaluate(
-            "(sel) => { const els = [...document.querySelectorAll(sel)].filter(function(e) { return e.offsetParent; });"
-            " const bars = els.filter(function(e) { return !e.parentElement"
-            "   .querySelector('[class*=\"chatContentWebSearch\" i]'); });"
-            " bars.slice(0, 20).forEach(function(e) { e.click(); }); return bars.length; }",
-            sel,
+            """([sel, barSel]) => {
+              const els = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
+              const bars = els.filter(e => !e.parentElement.querySelector(barSel));
+              bars.slice(0, 20).forEach(e => { e.click(); });
+              return bars.length;
+            }""",
+            [sel, WEBSEARCH_BAR],
         )
         if n:
             await _settle_page(page, 2500)  # 来源面板渲染过渡（业务完成仍以读到内容为准）
@@ -740,14 +762,14 @@ def record_usage(platform: str, record: dict) -> None:
             msgs += 1
             content = m.get("content") or ""
             if m.get("role") == "user":
-                tokens_in += estimate_tokens(content)
+                tokens_in += estimate_tokens(str(content))
             else:
-                tokens_out += estimate_tokens(content)
+                tokens_out += estimate_tokens(str(content))
                 # thinking stage：秘塔是 {type, text, ...} dict；商汤 DOM 路线是
                 # [""] 占位空串（str）——兼容两种形状，不是 dict 就当裸文本估。
                 for st in m.get("thinking") or []:
                     txt = st.get("text") if isinstance(st, dict) else str(st or "")
-                    tokens_out += estimate_tokens(txt)
+                    tokens_out += estimate_tokens(str(txt))
         if not msgs:
             return
         with _USAGE_LOCK:
@@ -815,7 +837,7 @@ def read_records(platform: str | None = None, limit: int = 200, query: str = "")
         if ARCHIVE_DIR.exists()
         else []
     )
-    files = []
+    files: list[Path] = []
     for d in dirs:
         files.extend(d.glob("*.json"))
     # 文件名带日期前缀（2026-12-09_<sid>.json），倒序 = 最新在前。
@@ -824,7 +846,7 @@ def read_records(platform: str | None = None, limit: int = 200, query: str = "")
         if f.name in ("state.json", "errors.jsonl"):
             continue
         try:
-            rec = read_json(f)
+            rec: dict = read_json(f)
         except (json.JSONDecodeError, OSError):
             continue
         # 会话记录必须带 schema_version + session_id（state.json 没有）

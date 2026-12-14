@@ -17,8 +17,8 @@ from core.task_gate import TaskGateError
 router = APIRouter()
 
 
-@router.post("/api/login")
-def api_login(req: dict) -> dict:
+@router.post("/api/login", response_model=None)
+def api_login(req: dict) -> dict | JSONResponse:
     """校验密码；成功返回 ok，前端存 localStorage。"""
 
     password = get_password()

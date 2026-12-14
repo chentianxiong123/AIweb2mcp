@@ -9,6 +9,7 @@ import argparse
 import sys
 import threading
 import time
+from typing import Any
 
 from playwright.sync_api import sync_playwright
 
@@ -47,9 +48,10 @@ def main() -> int:
                 handle_sigint=False,
                 handle_sigterm=False,
             )
-            ctx.add_init_script(STEALTH)
+            ctx_any: Any = ctx  # Playwright sync BrowserContext 事件类型不完整，局部放宽至 Any
+            ctx_any.add_init_script(STEALTH)
             closed = threading.Event()
-            ctx.on("close", lambda: closed.set())
+            ctx_any.on("close", lambda: closed.set())
             browser = getattr(ctx, "browser", None)
             if browser is not None:
                 try:

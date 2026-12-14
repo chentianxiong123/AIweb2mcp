@@ -39,7 +39,7 @@ def login_active() -> bool:
     崩溃残留的旧标记（进程已死）视为无效，自动清理。
     """
     try:
-        raw = read_json(MARKER)
+        raw: dict = read_json(MARKER)
         pid = int(raw.get("pid") or 0)
     except Exception:
         return False

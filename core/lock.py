@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import time
+from typing import Any
 
 from core.platform import IS_WINDOWS
 
@@ -20,10 +21,13 @@ if not IS_WINDOWS:
 else:
     fcntl = None  # type: ignore[assignment]
 
-try:
+import sys
+
+if sys.platform == "win32":
     import msvcrt
-except ImportError:
-    msvcrt = None  # type: ignore[assignment]
+else:
+    msvcrt = None
+
 
 # 进程内锁的共享注册表：Windows 无 msvcrt 时，同一 path 必须共用同一把锁，
 # 否则每个 ProfileLock 实例新建一把锁，根本不互斥（实测 bug）。
@@ -43,13 +47,14 @@ class ProfileLock:
         self.path = path
         self.timeout = timeout
         self._fd: int | None = None
-        self._mem_lock = None
+        self._mem_lock: Any | None = None
         if IS_WINDOWS and msvcrt is None:
             self._mem_lock = _mem_lock_for(path)
 
     def acquire(self) -> None:
         if IS_WINDOWS and msvcrt is None:
             # 进程内互斥（跨进程不保证，Windows 降级可接受）
+            assert self._mem_lock is not None
             if not self._mem_lock.acquire(timeout=self.timeout):
                 raise TimeoutError(f"获取 profile 锁超时: {self.path}")
             return
@@ -59,6 +64,7 @@ class ProfileLock:
         while True:
             try:
                 if IS_WINDOWS:
+                    assert msvcrt is not None  # Windows 必有（上方 import 分支）
                     # 锁文件第 0 字节 1 字节范围
                     msvcrt.locking(self._fd, msvcrt.LK_NBLCK, 1)
                 else:
@@ -79,6 +85,7 @@ class ProfileLock:
         if self._fd is not None:
             try:
                 if IS_WINDOWS:
+                    assert msvcrt is not None
                     msvcrt.locking(self._fd, msvcrt.LK_UNLCK, 1)
                 else:
                     fcntl.flock(self._fd, fcntl.LOCK_UN)

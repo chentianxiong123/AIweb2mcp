@@ -57,7 +57,7 @@ def export_state(path: str = "") -> str:
 @_inspect_gate
 def import_state(path: str) -> int:
     """从导出的 JSON 注入登录态（add_cookies），返回注入 cookie 数。"""
-    data = read_json(path)
+    data: dict = read_json(Path(path))
     cookies = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
@@ -71,7 +71,8 @@ def get_cookies(domain: str = "") -> list[dict]:
     """读取当前会话明文 cookie（可按域名过滤）。"""
     bs = BrowserSession()
     with bs.session() as ctx:
-        cookies = ctx.cookies()
+        raw_cookies = ctx.cookies()
+    cookies: list[dict] = [dict(c) for c in raw_cookies]  # type: ignore[arg-type]
     if domain:
         cookies = [c for c in cookies if domain in c.get("domain", "")]
     return cookies
@@ -161,7 +162,7 @@ def import_platform(key: str) -> int:
     path = _cookie_path(key)
     if not __import__("os").path.exists(path):
         raise FileNotFoundError(f"无导出文件: {path}")
-    data = read_json(path)
+    data: dict = read_json(Path(path))
     cs = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
@@ -175,7 +176,7 @@ def delete_cookie(key: str, name: str, domain: str) -> bool:
     """删除平台下某个 cookie。"""
     bs = BrowserSession()
     with bs.session() as ctx:
-        ctx.remove_cookies([{"name": name, "domain": domain}])
+        ctx.clear_cookies(name=name, domain=domain)
     return True
 
 
@@ -254,7 +255,7 @@ def vault_list(key: str) -> dict:
     if d.exists():
         for f in sorted(d.glob("*.json")):
             try:
-                data = read_json(f)
+                data: dict = read_json(f)
                 n = len(data.get("cookies", []))
             except Exception:
                 n = -1
@@ -269,14 +270,14 @@ def vault_switch(key: str, name: str) -> dict:
     p = _vault_path(key, name)
     if not p.exists():
         raise FileNotFoundError(f"无快照: {key}/{name}")
-    data = read_json(p)
+    data: dict = read_json(p)
     incoming = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
         # 删当前该平台所有 cookie（按 host 匹配），只动这一家
         current = _platform_cookies(ctx, key)
-        if current:
-            ctx.remove_cookies([{"name": c["name"], "domain": c.get("domain", "")} for c in current])
+        for c in current:
+            ctx.clear_cookies(name=c["name"], domain=c.get("domain", ""))
         if incoming:
             ctx.add_cookies(incoming)
     return {"ok": True, "key": key, "name": name, "removed": len(current), "loaded": len(incoming), "need_reload": True}

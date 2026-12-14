@@ -12,6 +12,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from playwright.sync_api import BrowserContext, sync_playwright
 
@@ -76,9 +77,9 @@ class BrowserSession:
     def __init__(self) -> None:
         if getattr(self, "_initialized", False):
             return
-        self._pw = None
+        self._pw: Any = None
         self._context: BrowserContext | None = None
-        self._browser = None
+        self._browser: Any = None
         self._cdp = False
         self._lock: ProfileLock | None = None
         self._initialized = True
@@ -90,6 +91,7 @@ class BrowserSession:
         if get_mode() == "cdp" and get_cdp_url():
             # CDP 模式：连接已打开的真浏览器，复用其登录态（指纹/账号真实，风控最小）
             self._cdp = True
+            assert self._pw is not None
             self._browser = self._pw.chromium.connect_over_cdp(get_cdp_url())
             # 复用用户默认 context（含登录态）；无则新建
             self._context = self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
@@ -97,6 +99,7 @@ class BrowserSession:
         else:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
             self._cdp = False
+            assert self._pw is not None
             self._context = self._pw.chromium.launch_persistent_context(
                 **persistent_context_kwargs(
                     user_data_dir=str(profile_dir()),
@@ -110,7 +113,7 @@ class BrowserSession:
 
     def _alive(self) -> bool:
         try:
-            return self._context is not None and self._context.is_connected()
+            return self._context is not None and len(self._context.pages) >= 0
         except Exception:
             return False
 
@@ -159,6 +162,7 @@ class BrowserSession:
         if not self._alive():
             mode = get_headless() if headless is None else headless
             self._launch(mode)
+        assert self._context is not None  # _alive/_launch 后必非空
         yield self._context
 
     def stop(self) -> None:

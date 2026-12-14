@@ -10,6 +10,7 @@ import json
 import random
 import re
 import time
+from typing import Any
 
 from playwright.async_api import Locator, Page
 
@@ -28,6 +29,14 @@ from core.driver import (
     UploadError,
 )
 from core.platform import IS_MACOS
+from core.selectors_sensetime import (
+    MODEL_TEXT,
+    MSG_CONTAINER,
+    STOP_INDICATOR,
+    UPLOAD_CHIP,
+    UPLOAD_CLOSE,
+    USER_QUESTION,
+)
 from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_HIST_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
 from core.sensetime_sidebar import visible_titles as _sidebar_visible_titles
@@ -39,9 +48,9 @@ from core.waiting import wait_until as _wait_until
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
 _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
-                           captchaCss, captchaTexts, promptNorm]) => {
+                           captchaCss, captchaTexts, promptNorm, userSel]) => {
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
-                       captchaCss, captchaTexts, promptNorm};
+                       captchaCss, captchaTexts, promptNorm, userSel};
   window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: '',
                          baselineCount: -1, sawPrompt: false, baselineLast: ''};
 }"""
@@ -73,8 +82,8 @@ _OBSERVER_TICK_JS = r"""() => {
   // 注意：商汤 assistant 节点可能是流式追加文本而非新增节点——若基线后无新节点，
   // 最后节点本身就是本轮回答（文本相对 prompt 之后的内容），此时旧逻辑
   // “看最后一个节点”成立；但必须 sawPrompt 已真且 sawGen 或文本已变，才算本轮。
-  if (!st.sawPrompt && c.promptNorm) {
-    const hit = [...document.querySelectorAll('[class*="PopUser_question-text"]')]
+  if (!st.sawPrompt && c.promptNorm && c.userSel) {
+    const hit = [...document.querySelectorAll(c.userSel)]
       .some(e => normPrompt(e.innerText) === c.promptNorm);
     if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
     st.sawPrompt = true;
@@ -192,7 +201,7 @@ class _ReentrantLock:
 
     def __init__(self) -> None:
         self._lock = asyncio.Lock()
-        self._owner = None
+        self._owner: asyncio.Task | None = None
         self._count = 0
 
     async def __aenter__(self) -> _ReentrantLock:
@@ -323,7 +332,7 @@ class AsyncWebDriver:
             box = await self.pick_input()
             if box is not None:
                 await box.wait_for(state="visible", timeout=10000)
-                await box.wait_for(state="enabled", timeout=5000)
+                await _wait_until(lambda: box.is_enabled(), timeout=5.0, stage="等输入框可用")
         except Exception:
             pass
 
@@ -475,7 +484,7 @@ class AsyncWebDriver:
         return ""
 
     # ---- 附件状态机（统一事件驱动，见 docs/event-driven-wait.md）----
-    _UPLOAD_CHIP_SEL = '[class*="FileDisplay_container" i], [class*="file-item" i]'
+    _UPLOAD_CHIP_SEL = UPLOAD_CHIP  # 唯一定义在 core.selectors_sensetime
     _UPLOAD_BUSY_MARKERS = (
         "上传文档中",
         "上传中",
@@ -530,7 +539,7 @@ class AsyncWebDriver:
         """
         clicked = (
             await self.page.evaluate(
-                """(sel) => {
+                """([sel, closeSel]) => {
               const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')]
                 .filter(e => e.offsetParent);
               const box = boxes.find(e => (e.placeholder || '').includes('请输入')) || boxes[0];
@@ -545,7 +554,7 @@ class AsyncWebDriver:
               };
               let n = 0;
               for (const card of [...document.querySelectorAll(sel)].filter(e => e.offsetParent && inInputArea(e))) {
-                const close = card.querySelector('[class*="FileDisplay_close" i]');
+                const close = card.querySelector(closeSel);
                 if (close) {
                   close.dispatchEvent(new MouseEvent('click', {bubbles: true}));
                   n++;
@@ -553,7 +562,7 @@ class AsyncWebDriver:
               }
               return n;
             }""",
-                self._UPLOAD_CHIP_SEL,
+                [self._UPLOAD_CHIP_SEL, UPLOAD_CLOSE],
             )
             or 0
         )
@@ -634,7 +643,7 @@ class AsyncWebDriver:
 
     async def upload_payload(self, name: str, buffer: bytes, mime: str = "text/plain") -> None:
         """内存上传（不落盘）：Playwright FilePayload 直传，见 docs/bundler.md。"""
-        payload = {"name": name, "mimeType": mime, "buffer": buffer}
+        payload: Any = {"name": name, "mimeType": mime, "buffer": buffer}  # Playwright FilePayload 形状
 
         async def _set() -> None:
             mode, target = await self._choose_upload_target()
@@ -662,7 +671,7 @@ class AsyncWebDriver:
             raise RuntimeError("未找到聊天输入框（请确认已登录/页面已就绪）")
         try:
             await box.wait_for(state="visible", timeout=15000)
-            await box.wait_for(state="enabled", timeout=10000)
+            await _wait_until(lambda: box.is_enabled(), timeout=10.0, stage="等输入框可用")
         except Exception:
             pass
         # 整个输入序列（点击输入框/打字/按发送）都是浏览器级输入 → 全局串行。
@@ -857,6 +866,7 @@ class AsyncWebDriver:
             captcha_css,
             captcha_texts,
             self._normalize(prompt),
+            getattr(self, "_OBSERVER_USER_SEL", ""),
         ]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve
@@ -934,11 +944,12 @@ class SenseTimeDriver(AsyncWebDriver):
 
     session_by_url = False  # 商汤 URL 无会话 id；会话标识 = 侧边栏标题（见本类文档）
 
-    _USER_MSG = '[class*="PopUser_question-text"]'  # 商汤 user 消息（= 会话标题来源）
+    _USER_MSG = USER_QUESTION  # 商汤 user 消息（= 会话标题来源），唯一定义在 selectors_sensetime
+    _OBSERVER_USER_SEL = USER_QUESTION  # observer 发送确认用（见基类 cfg 第 9 项）
 
     # 选择器唯一定义在 core.sensetime_sidebar；此处只作类级别名供本类引用
     _HIST = _SIDEBAR_HIST_ITEM
-    _STOP = '[class*="Stop_container"], [class*="Stop_mask"], [class*="stop-container" i], [class*="Stop_right"]'
+    _STOP = STOP_INDICATOR  # 唯一定义在 core.selectors_sensetime
 
     async def _ensure_side_open(self) -> None:
         """委托 core.sensetime_sidebar.ensure_side_open（全仓唯一实现）。"""
@@ -1071,7 +1082,7 @@ class SenseTimeDriver(AsyncWebDriver):
         if not mcfg:
             return
         # 已是目标模型就跳过：点开下拉会干扰当前会话（商汤切换模型会重置会话视图）
-        cur = self.page.locator('[class*="ModelSelector_text__"]').first
+        cur = self.page.locator(MODEL_TEXT).first
         if await cur.count() > 0 and model in (await cur.inner_text()):
             return
         # ① 点开下拉
@@ -1161,7 +1172,7 @@ class SenseTimeDriver(AsyncWebDriver):
 
     async def _wait_new_chat_empty(self, timeout: float = 10.0) -> None:
         """等新会话消息区清空（商汤 new_chat 后旧消息异步移除）。"""
-        sel = self.p.message_list_selector or '[class*="content_msg-container"]'
+        sel = self.p.message_list_selector or MSG_CONTAINER
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             n = await self.page.locator(sel).count()
