@@ -73,12 +73,19 @@ _OBSERVER_TICK_JS = r"""() => {
       .some(e => normPrompt(e.innerText) === c.promptNorm);
     if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
     st.sawPrompt = true;
-    st.baselineCount = nodes.length;  // prompt 落库那刻的节点数
+    // 基线 = 本轮回答开始前的节点数：prompt 落库时尚无本轮回答节点。
+    // observer 可能在回答已开始生成后才第一次 tick（MutationObserver 迟到），
+    // 此时 nodes 已含本轮新节点——基线应减去已生成的部分，靠 sawGen/文本变化兜底：
+    // 按“prompt 之后第一个 assistant 节点”定位：节点数-1 即回答开始前的基线。
+    // 实测商汤：prompt 落库瞬间回答节点尚未出现，下一帧即 +1 节点流式填充。
+    // 故基线取当前节点数，fresh 从基线起算；若首次 tick 时已 +1（含本轮），
+    // fresh 为空则下面用最后节点+已变文本兜底（changedSinceBaseline 必真）。
+    st.baselineCount = nodes.length;
     st.baselineLast = nodes.length ? normPrompt(nodes[nodes.length - 1].innerText) : '';
     st.stable = 0; st.last = ''; st.sawGen = false;
+    // 落到下面统一判定（不要 return，让本帧也参与稳定计数）
   }
   if (!st.sawPrompt) return false;
-  // 本轮回答节点：基线之后新增节点；无新增时最后节点即本轮（流式追加在同一节点）。
   const fresh = nodes.slice(Math.max(0, st.baselineCount));
   const lastNode = fresh.length ? fresh[fresh.length - 1] : nodes[nodes.length - 1];
   let parts = [];
