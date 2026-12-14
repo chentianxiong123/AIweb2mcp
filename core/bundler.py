@@ -49,24 +49,55 @@ class Bundler:
 
         越界/超限/重复名 → 明确抛 BundlerError。
         """
-        name = (name or "").strip()
-        if not name:
-            raise BundlerError("文件名不能为空")
-        # 相对路径规范化，防目录穿越（../../etc）
-        norm = str(Path(name)).replace("\\", "/").lstrip("/")
-        if norm.startswith("..") or "/../" in norm:
-            raise BundlerError(f"非法路径（目录穿越）: {name!r}")
-        if norm in self._staged:
+        name = self._norm_name(name)
+        if name in self._staged:
             raise BundlerError(f"重复文件: {name!r}")
         try:
             data = base64.b64decode(b64, validate=True)
         except Exception as e:
             raise BundlerError(f"文件 {name!r} base64 解码失败: {e}") from e
-        if len(data) > self.max_file_mb * 1024 * 1024:
+        self._check_size(name, len(data))
+        self._staged[name] = data
+
+    def stage_path(self, path: str, root: str = "") -> None:
+        """**从本地文件读**（下游只传路径，零 token 编码）。
+
+        path 为下游 agent 看到的**真实路径**：绝对路径直接用；相对路径按 root 解析
+        （root 默认服务端 cwd）。读不到 → 明确抛 BundlerError（不静默）。
+        """
+        import pathlib
+        p = pathlib.Path(path).expanduser()
+        if not p.is_absolute():
+            p = (pathlib.Path(root).expanduser() if root else pathlib.Path.cwd()) / p
+        p = p.resolve()
+        if not p.is_file():
+            raise BundlerError(f"文件不存在: {path!r}")
+        try:
+            data = p.read_bytes()
+        except Exception as e:
+            raise BundlerError(f"读取文件失败 {path!r}: {e}") from e
+        name = str(p)  # 合并头用绝对路径，下游一看就知是哪个文件
+        if name in self._staged:
+            raise BundlerError(f"重复文件: {path!r}")
+        self._check_size(name, len(data))
+        self._staged[name] = data
+
+    @staticmethod
+    def _norm_name(name: str) -> str:
+        """相对路径规范化，防目录穿越（../../etc）。"""
+        name = (name or "").strip()
+        if not name:
+            raise BundlerError("文件名不能为空")
+        norm = str(Path(name)).replace("\\", "/").lstrip("/")
+        if norm.startswith("..") or "/../" in norm:
+            raise BundlerError(f"非法路径（目录穿越）: {name!r}")
+        return norm
+
+    def _check_size(self, name: str, size: int) -> None:
+        if size > self.max_file_mb * 1024 * 1024:
             raise BundlerError(
                 f"文件 {name!r} 超过单文件上限 "
-                f"（{len(data)} 字节 > {self.max_file_mb:.0f}MB）")
-        self._staged[norm] = data
+                f"（{size} 字节 > {self.max_file_mb:.0f}MB）")
 
     def merge(self) -> str:
         """把内存区合并成一个 txt（带 `===== 路径 =====` 头）。"""
@@ -112,11 +143,17 @@ class Bundler:
         return hashlib.sha256(self.merge().encode("utf-8")).hexdigest()[:12]
 
 
-def stage_from_dicts(items: list[dict]) -> Bundler:
-    """从 MCP 参数 [{name, b64}, ...] 构造并暂存 Bundler。"""
+def stage_from_dicts(items: list[dict], root: str = "") -> Bundler:
+    """从 MCP 参数构造并暂存。
+
+    每个元素两种形态：
+    - {"path": "/abs/a.py"}：**服务端读文件**（下游只传路径，零 token 编码）
+    - {"name": "a.py", "b64": "..."}：下游传内容（跨机兜底）
+    """
     b = Bundler()
     for it in items or []:
-        name = it.get("name", "")
-        b64 = it.get("b64", "")
-        b.stage(name, b64)
+        if it.get("path"):
+            b.stage_path(it["path"], root=root)
+        else:
+            b.stage(it.get("name", ""), it.get("b64", ""))
     return b

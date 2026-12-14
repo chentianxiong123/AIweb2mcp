@@ -118,3 +118,52 @@ class TestBundler:
         b1 = Bundler(); b1.stage("a.py", _b64("x"))
         b2 = Bundler(); b2.stage("a.py", _b64("x"))
         assert b1.digest() == b2.digest()
+
+
+class TestStagePath:
+    def test_stage_path_absolute(self, tmp_path):
+        f = tmp_path / "a.py"
+        f.write_text("print('from file')", encoding="utf-8")
+        b = Bundler()
+        b.stage_path(str(f))
+        assert "print('from file')" in b.merge()
+        # 合并头用绝对路径（下游一看就知）
+        assert str(f) in b.merge()
+
+    def test_stage_path_relative_with_root(self, tmp_path):
+        (tmp_path / "src").mkdir()
+        f = tmp_path / "src" / "b.py"
+        f.write_text("x = 1", encoding="utf-8")
+        b = Bundler()
+        b.stage_path("src/b.py", root=str(tmp_path))
+        assert "x = 1" in b.merge()
+
+    def test_stage_path_missing_raises(self):
+        b = Bundler()
+        with pytest.raises(BundlerError):
+            b.stage_path("/no/such/file.py")
+
+    def test_stage_path_dup_raises(self, tmp_path):
+        f = tmp_path / "a.py"
+        f.write_text("1", encoding="utf-8")
+        b = Bundler()
+        b.stage_path(str(f))
+        with pytest.raises(BundlerError):
+            b.stage_path(str(f))
+
+    def test_stage_from_dicts_path(self, tmp_path):
+        f = tmp_path / "c.py"
+        f.write_text("y = 2", encoding="utf-8")
+        b = stage_from_dicts([{"path": str(f)}])
+        assert "y = 2" in b.merge()
+
+    def test_stage_from_dicts_mixed(self, tmp_path):
+        f = tmp_path / "d.py"
+        f.write_text("z = 3", encoding="utf-8")
+        b = stage_from_dicts([
+            {"path": str(f)},
+            {"name": "e.ts", "b64": _b64("const e = 4;")},
+        ])
+        m = b.merge()
+        assert "z = 3" in m
+        assert "const e = 4;" in m
