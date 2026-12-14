@@ -8,10 +8,11 @@ core.sensetime_sidebar，页面走 core.hub。禁止在此复制实现。
   ./venv/bin/python tools/list_sensetime_sessions.py           # 全部列出
   ./venv/bin/python tools/list_sensetime_sessions.py <关键词>  # 只列标题含关键词
 """
+
 import asyncio
 import sys
 
-sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
+sys.path.insert(0, "/mnt/shared/my-project/AIweb2mcp")
 from core.hub import BrowserHub
 from core.sensetime_sidebar import count_visible, visible_titles
 
@@ -30,8 +31,7 @@ async def main() -> None:
         titles = [t for t in titles if kw in t]
     total = await count_visible(page)
     # visible_titles 已按文本去重； ×N 为虚拟滚动重复渲染的 DOM 条目数占比
-    print(f"侧边栏会话（匹配 {kw!r}）：{len(titles)} 个不同会话，共 {total} 个 DOM 条目:",
-          file=sys.stderr)
+    print(f"侧边栏会话（匹配 {kw!r}）：{len(titles)} 个不同会话，共 {total} 个 DOM 条目:", file=sys.stderr)
     for t in titles:
         print(f"  - {t[:45]}", file=sys.stderr)
 

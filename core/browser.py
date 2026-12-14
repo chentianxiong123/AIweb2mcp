@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 from playwright.sync_api import BrowserContext, sync_playwright
 
@@ -24,10 +24,12 @@ from core.platform import IS_MACOS, IS_WINDOWS
 STEALTH = """() => {
   Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
   const _chrome = { runtime:{},
-    loadTimes: () => ({startE:0,startL:0,endE:0,onloadT:0,pageT:0,firstPaint:0,firstContentfulPaint:0,firstMeaningfulPaint:0}),
+    loadTimes: () => ({startE:0,startL:0,endE:0,onloadT:0,pageT:0,
+      firstPaint:0,firstContentfulPaint:0,firstMeaningfulPaint:0}),
     csi: () => ({}) };
   Object.defineProperty(window, 'chrome', {get: () => _chrome});
-  const _names = ['PDF Viewer','Chrome PDF Viewer','Chromium PDF Viewer','Microsoft Edge PDF Viewer','WebKit built-in PDF'];
+  const _names = ['PDF Viewer','Chrome PDF Viewer','Chromium PDF Viewer',
+    'Microsoft Edge PDF Viewer','WebKit built-in PDF'];
   const _arr = _names.map(n => ({name:n, filename:n, description:n, length:1, item:()=>null, namedItem:()=>null}));
   _arr.item = (i) => _arr[i] || null;
   _arr.namedItem = (n) => _arr.find(p => p.name === n) || null;
@@ -37,8 +39,15 @@ STEALTH = """() => {
 
 # 启动参数/窗口尺寸/viewport 的唯一定义在 core.browser_spec（BROWSER_ARGS /
 # persistent_context_kwargs）；此处 re-export 供历史 import 路径兼容，禁止再本地定义。
-__all__ = ["BROWSER_ARGS", "STEALTH", "BrowserSession", "channel",
-           "notify_captcha", "notify_done", "persistent_context_kwargs"]
+__all__ = [
+    "BROWSER_ARGS",
+    "STEALTH",
+    "BrowserSession",
+    "channel",
+    "notify_captcha",
+    "notify_done",
+    "persistent_context_kwargs",
+]
 
 
 def channel() -> str:
@@ -83,11 +92,7 @@ class BrowserSession:
             self._cdp = True
             self._browser = self._pw.chromium.connect_over_cdp(get_cdp_url())
             # 复用用户默认 context（含登录态）；无则新建
-            self._context = (
-                self._browser.contexts[0]
-                if self._browser.contexts
-                else self._browser.new_context()
-            )
+            self._context = self._browser.contexts[0] if self._browser.contexts else self._browser.new_context()
             self._context.add_init_script(STEALTH)
         else:
             # persistent 模式：自带持久化 profile（登录一次，之后复用）
@@ -173,8 +178,7 @@ def _notify(title: str, body: str, urgency: str = "critical") -> None:
                 f"$n.Visible=$true; $n.ShowBalloonTip(5000,{title!r},{body!r},"
                 "[System.Windows.Forms.ToolTipIcon]::Info)"
             )
-            subprocess.run(["powershell", "-NoProfile", "-Command", ps],
-                           check=False, timeout=5)
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=False, timeout=5)
         elif IS_MACOS:
             # macOS 原生通知中心（osascript，零依赖）
             script = f'display notification {body} with title "aiweb2mcp" subtitle "{title}"'
@@ -182,7 +186,8 @@ def _notify(title: str, body: str, urgency: str = "critical") -> None:
         else:
             subprocess.run(
                 ["notify-send", "-u", urgency, title, body],
-                check=False, timeout=5,
+                check=False,
+                timeout=5,
             )
     except Exception:
         pass
@@ -202,4 +207,3 @@ def notify_done(platform: str, ok: bool = True) -> None:
         _notify("✅ aiweb2mcp 已回答", f"{platform} 回答完成。", urgency="low")
     else:
         _notify("❌ aiweb2mcp 调用失败", f"{platform} 调用失败。", urgency="low")
-

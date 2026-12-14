@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from urllib.parse import urlparse
 
 from playwright.async_api import BrowserContext, Page, async_playwright
@@ -19,7 +18,6 @@ from core.async_driver import AsyncWebDriver
 from core.browser import STEALTH, channel
 from core.browser_spec import persistent_context_kwargs
 from core.config import (
-    DATA_DIR,
     get_browser,
     get_cdp_url,
     get_headless,
@@ -29,23 +27,13 @@ from core.config import (
     profile_dir,
 )
 
-STATE_FILE = DATA_DIR / "state.json"
-
-# ---------------------------------------------------------------------------
-# enabled 状态（默认关，用户手动开）
-# ---------------------------------------------------------------------------
-
-
-def _state() -> dict:
-    try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {"login": {}, "enabled": {}}
+# 运行态只走 core.state_store（login/enabled 唯一读写入口）
+from core.state_store import STATE_FILE, load_state  # noqa: F401
 
 
 def enabled_platforms() -> list[str]:
     """enabled 开关 = True 的平台（默认关闭，前端可开可关）。"""
-    s = _state()
+    s = load_state()
     return [k for k in load_providers() if s.get("enabled", {}).get(k, False)]
 
 
@@ -119,11 +107,7 @@ class BrowserHub:
         if get_mode() == "cdp" and get_cdp_url():
             self._cdp = True
             self._browser = await self._pw.chromium.connect_over_cdp(get_cdp_url())
-            self._context = (
-                self._browser.contexts[0]
-                if self._browser.contexts
-                else await self._browser.new_context()
-            )
+            self._context = self._browser.contexts[0] if self._browser.contexts else await self._browser.new_context()
         else:
             self._cdp = False
             # Xvfb 模式：浏览器跑在虚拟屏上（有头，真窗口，不打断用户）
@@ -170,17 +154,21 @@ class BrowserHub:
             running = self._alive() and self._context is not None
             if running:
                 for key, pg in self._pages.items():
-                    pages.append({
-                        "key": key,
-                        "url": pg.url,
-                        "closed": pg.is_closed(),
-                    })
+                    pages.append(
+                        {
+                            "key": key,
+                            "url": pg.url,
+                            "closed": pg.is_closed(),
+                        }
+                    )
                 for slot, pg in self._aux_pages.items():
-                    aux_pages.append({
-                        "key": slot,
-                        "url": pg.url,
-                        "closed": pg.is_closed(),
-                    })
+                    aux_pages.append(
+                        {
+                            "key": slot,
+                            "url": pg.url,
+                            "closed": pg.is_closed(),
+                        }
+                    )
         except Exception:
             running = False
         return {
@@ -291,10 +279,13 @@ class BrowserHub:
         try:
             cdp = await self._context.new_cdp_session(page)
             win = await cdp.send("Browser.getWindowForTarget")
-            await cdp.send("Browser.setWindowBounds", {
-                "windowId": win["windowId"],
-                "bounds": {"left": 99999, "top": 0},
-            })
+            await cdp.send(
+                "Browser.setWindowBounds",
+                {
+                    "windowId": win["windowId"],
+                    "bounds": {"left": 99999, "top": 0},
+                },
+            )
             await cdp.detach()
         except Exception:
             pass

@@ -9,10 +9,11 @@
   ./venv/bin/python tools/del_sensetime_browser_sessions.py 诺贝尔    # 只删标题含「诺贝尔」
   ./venv/bin/python tools/del_sensetime_browser_sessions.py --dry     # 只列出不删
 """
+
 import asyncio
 import sys
 
-sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
+sys.path.insert(0, "/mnt/shared/my-project/AIweb2mcp")
 from core.hub import BrowserHub
 from core.sensetime_sidebar import count_visible, delete_one, ensure_side_open, visible_titles
 
@@ -48,7 +49,7 @@ async def main() -> None:
         if remain == 0:
             break
         r = await delete_one(page, kw)
-        if r == 'deleted':
+        if r == "deleted":
             deleted += 1
         else:
             print(f"  停止：{r}", file=sys.stderr)

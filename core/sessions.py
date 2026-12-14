@@ -24,12 +24,11 @@
 
 from __future__ import annotations
 
-import json
 import threading
 import time
 from pathlib import Path
 
-from core.config import DATA_DIR
+from core.store import DATA_DIR, read_json, write_json
 
 SESSIONS_FILE = DATA_DIR / "sessions.json"
 
@@ -44,16 +43,14 @@ class SessionPool:
 
     def _load(self) -> dict[str, dict]:
         try:
-            m = json.loads(self._path.read_text(encoding="utf-8"))
+            m = read_json(self._path)
         except Exception:
             return {}
         return {str(k): dict(v) for k, v in m.items() if isinstance(v, dict)}
 
     def _save(self) -> None:
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._path.write_text(json.dumps(self._m, ensure_ascii=False, indent=2),
-                                  encoding="utf-8")
+            write_json(self._path, self._m)
         except Exception:
             pass
 
@@ -85,10 +82,17 @@ class SessionPool:
 
     # ---- 写 ----
     def bind(
-        self, consumer: str, platform: str, model: str = "",
-        cid: str = "", url: str = "", title: str = "", client_name: str = "",
+        self,
+        consumer: str,
+        platform: str,
+        model: str = "",
+        cid: str = "",
+        url: str = "",
+        title: str = "",
+        client_name: str = "",
         options: dict | None = None,
-        *, count: bool = True,
+        *,
+        count: bool = True,
     ) -> dict:
         """写 token 的绑定 + 会话内容。
 
@@ -147,6 +151,7 @@ class SessionPool:
         不碰任何 calls>0 的 token（那是真会话，红线）。
         """
         import core.config as cfg
+
         ttl_h = cfg.get_idle_token_ttl()
         if ttl_h <= 0:
             return []

@@ -12,6 +12,7 @@ txt、临时落盘给 Playwright（set_files 只接受真实路径）、上传�
 - 单文件/总量超限 → 明确抛 BundlerError（不静默截断）
 - 用完销毁：临时文件 unlink + 内存区清空（finally 保证）
 """
+
 from __future__ import annotations
 
 import base64
@@ -72,9 +73,7 @@ class Bundler:
 
     def _check_size(self, name: str, size: int) -> None:
         if size > self.max_file_mb * 1024 * 1024:
-            raise BundlerError(
-                f"文件 {name!r} 超过单文件上限 "
-                f"（{size} 字节 > {self.max_file_mb:.0f}MB）")
+            raise BundlerError(f"文件 {name!r} 超过单文件上限 （{size} 字节 > {self.max_file_mb:.0f}MB）")
 
     def merge(self) -> str:
         """把内存区合并成一个 txt（带 `===== 路径 =====` 头）。"""
@@ -82,11 +81,9 @@ class Bundler:
             raise BundlerError("没有文件可打包")
         total = sum(len(d) for d in self._staged.values())
         if len(self._staged) > self.max_files:
-            raise BundlerError(
-                f"文件数超过上限（{len(self._staged)} > {self.max_files}）")
+            raise BundlerError(f"文件数超过上限（{len(self._staged)} > {self.max_files}）")
         if total > self.max_total_mb * 1024 * 1024:
-            raise BundlerError(
-                f"打包总大小超过上限（{total} 字节 > {self.max_total_mb:.0f}MB）")
+            raise BundlerError(f"打包总大小超过上限（{total} 字节 > {self.max_total_mb:.0f}MB）")
         parts = []
         for name in sorted(self._staged):
             parts.append(_HEADER.format(name=name))

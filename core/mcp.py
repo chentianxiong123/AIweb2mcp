@@ -74,7 +74,7 @@ async def aiweb2mcp_handshake(
         return (
             "错误：必须指定要用的上游平台。\n\n"
             f"可用平台：\n{avail}\n\n"
-            "调用 `aiweb2mcp_handshake(platform=\"<key>\")` 重来。"
+            '调用 `aiweb2mcp_handshake(platform="<key>")` 重来。'
         )
     if platform not in providers:
         avail = ", ".join(providers) or "（无）"
@@ -150,17 +150,23 @@ def _bound_options(pool, token: str, platform: str):
     if isinstance(opts, str):
         return opts
     entry = pool.get(token) or {}
-    pool.bind(token, platform, entry.get("model", ""),
-              entry.get("cid", ""), entry.get("url", ""),
-              entry.get("title", ""), entry.get("client_name", ""),
-              options=opts, count=False)
+    pool.bind(
+        token,
+        platform,
+        entry.get("model", ""),
+        entry.get("cid", ""),
+        entry.get("url", ""),
+        entry.get("title", ""),
+        entry.get("client_name", ""),
+        options=opts,
+        count=False,
+    )
     return opts
 
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
-                  files: list[dict] | None = None) -> str:
+async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", files: list[dict] | None = None) -> str:
     """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
@@ -191,19 +197,18 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
     file_payload = None
     if files:
         from core.bundler import stage_from_dicts
+
         bundler = stage_from_dicts(files)
         # 合并成内存 bytes，直接作为 Playwright FilePayload（不落盘、无需临时文件）
-        file_payload = {"name": "bundle.txt", "mime": "text/plain",
-                       "buffer": bundler.merge().encode("utf-8")}
+        file_payload = {"name": "bundle.txt", "mime": "text/plain", "buffer": bundler.merge().encode("utf-8")}
 
     platform, model = pool.binding(token)
     if not platform:
         if bundler:
             bundler.destroy()
         return error_json(
-            "NOT_BOUND",
-            "这个 token 没有绑定上游。请调用 "
-            "`aiweb2mcp_handshake(platform=\"<key>\")` 重新握手拿新 token。")
+            "NOT_BOUND", '这个 token 没有绑定上游。请调用 `aiweb2mcp_handshake(platform="<key>")` 重新握手拿新 token。'
+        )
     # 选项 = 握手时冻结的快照（控制台后来改默认不影响已绑定 token）
     opts = _bound_options(pool, token, platform)
     if isinstance(opts, str):
@@ -216,13 +221,19 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
             bundler.destroy()
         # cooldown.status() 返回 {platform: 剩余秒}（float，不是 dict）——直接取。
         remain = scheduler.cooldown.status().get(platform, 0.0)
-        return error_json("PLATFORM_COOLDOWN",
-                          f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
+        return error_json("PLATFORM_COOLDOWN", f"绑定的上游正在冷却（剩约{int(remain)}秒），请稍后再试。")
 
     try:
-        r = await ask_llm_async(platform, prompt, consumer=token, model=model, options=opts,
-                                timeout=get_timeout(), file=file,
-                                file_payload=file_payload)
+        r = await ask_llm_async(
+            platform,
+            prompt,
+            consumer=token,
+            model=model,
+            options=opts,
+            timeout=get_timeout(),
+            file=file,
+            file_payload=file_payload,
+        )
     finally:
         # 打包内容用完即毁：内存区清空（不落盘，无临时文件需删）
         if bundler:
@@ -247,6 +258,7 @@ async def list_web_llms(ctx: Context) -> str:
         out.append({"key": k, "name": p.name or k, "desc": p.desc})
     return json.dumps(out, ensure_ascii=False, indent=2)
 
+
 def _default_options(platform: str) -> dict | str:
     """取控制台配置的默认选项 → {选项名: 默认值}（MCP 不暴露清单，运行时用配置）。
 
@@ -270,15 +282,14 @@ def _default_options(platform: str) -> dict | str:
         if opt_type == "toggle" and default == "关":
             continue  # 开关关 = 页面默认、无动作，不入快照（多开关可叠加）
         if default not in valid:
-            return error_json("BAD_OPTIONS",
-                              f"选项 `{name}` 的默认 `{default}` 非法（可选：{'/'.join(valid)}）")
+            return error_json("BAD_OPTIONS", f"选项 `{name}` 的默认 `{default}` 非法（可选：{'/'.join(valid)}）")
         maintained = cfg.get("maintained")
         if maintained is None:
             maintained = valid
         if default not in maintained:
-            return error_json("NOT_MAINTAINED",
-                              f"选项「{name}」的默认「{default}」未维护"
-                              f"（平台 {p.name if p else platform}）")
+            return error_json(
+                "NOT_MAINTAINED", f"选项「{name}」的默认「{default}」未维护（平台 {p.name if p else platform}）"
+            )
         out[name] = default
     return out
 

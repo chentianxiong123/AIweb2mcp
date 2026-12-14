@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core.settings_model import Settings
-from core.store import DATA_DIR, LOGS_DIR, PLATFORM_DATA, PROFILES_DIR, ROOT, read_json, write_json  # noqa: F401  (re-export)
+from core.store import DATA_DIR, LOGS_DIR, PLATFORM_DATA, PROFILES_DIR, ROOT, read_json, write_json
 
 # 路径常量唯一定义在 core.store；此处 re-export 供历史 import 路径兼容。
 
@@ -124,10 +124,7 @@ def selector_candidates(value) -> list[str]:
     """
     if not value:
         return []
-    if isinstance(value, (list, tuple)):
-        parts = list(value)
-    else:
-        parts = str(value).split(";")
+    parts = list(value) if isinstance(value, (list, tuple)) else str(value).split(";")
     seen: set[str] = set()
     out: list[str] = []
     for s in parts:
@@ -198,7 +195,7 @@ def save_platform_models(key: str, models: dict) -> dict:
         "list": names,
         "default": default,
         "maintained": maintained or names,
-        "selector": old.get("selector", ""),   # 驱动配置，UI 不改
+        "selector": old.get("selector", ""),  # 驱动配置，UI 不改
         "meta": meta_out,
     }
     _write_platforms(raw)
@@ -271,9 +268,6 @@ def save_platform_options(key: str, options: dict) -> dict:
     _write_platforms(raw)
     reload_providers()
     return platform_options(key)
-
-
-
 
 
 def rename_platform_model(key: str, old: str, new: str) -> dict:
@@ -427,15 +421,19 @@ def get_notify() -> bool:
 
 def get_notify_flags() -> dict:
     s = _settings()
-    return {k: bool(s.get(k, d)) for k, d in (
-        ("notify", True), ("notify_captcha", True),
-        ("notify_success", False), ("notify_failure", True),
-    )}
+    return {
+        k: bool(s.get(k, d))
+        for k, d in (
+            ("notify", True),
+            ("notify_captcha", True),
+            ("notify_success", False),
+            ("notify_failure", True),
+        )
+    }
 
 
 def set_notify_flags(d: dict) -> None:
-    kw = {k: bool(d[k]) for k in
-          ("notify", "notify_captcha", "notify_success", "notify_failure") if k in d}
+    kw = {k: bool(d[k]) for k in ("notify", "notify_captcha", "notify_success", "notify_failure") if k in d}
     if kw:
         _update(**kw)
 

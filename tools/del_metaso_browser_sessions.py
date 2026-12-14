@@ -9,9 +9,10 @@
   ./venv/bin/python tools/del_metaso_browser_sessions.py 诺贝尔      # 只删标题含「诺贝尔」的
   ./venv/bin/python tools/del_metaso_browser_sessions.py --dry      # 只列出不删
 """
+
 import sys
 
-sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
+sys.path.insert(0, "/mnt/shared/my-project/AIweb2mcp")
 import asyncio
 
 from core.config import get_provider
@@ -31,7 +32,8 @@ async def list_titles(page) -> list[str]:
 
 async def _delete_one_js(page, kw: str) -> str:
     """JS 全驱动删一条（标题前缀 kw）。返回结果状态串。"""
-    r = await page.evaluate("""(kw) => {
+    r = await page.evaluate(
+        """(kw) => {
       // 1) 找条目 + 派发 mouseover（让 ⋯ 现形）
       const li = [...document.querySelectorAll('li')].find(e =>
         e.offsetParent && (e.innerText||'').trim().indexOf(kw) >= 0);
@@ -40,22 +42,27 @@ async def _delete_one_js(page, kw: str) -> str:
       li.dispatchEvent(new MouseEvent('mouseover',
         {bubbles: true, clientX: Math.round(r.x + 40), clientY: Math.round(r.y + 14)}));
       return 'hover-ok';
-    }""", kw)
-    if r == 'no-li':
-        return 'no-li'
+    }""",
+        kw,
+    )
+    if r == "no-li":
+        return "no-li"
     await page.wait_for_timeout(800)
 
     # 2) 点 ⋯
-    r2 = await page.evaluate("""(kw) => {
+    r2 = await page.evaluate(
+        """(kw) => {
       const li = [...document.querySelectorAll('li')].find(e =>
         e.offsetParent && (e.innerText||'').trim().indexOf(kw) >= 0);
       const btn = li ? li.querySelector("button[data-testid='MainAction.IconButton.0']") : null;
       if (!btn || !btn.offsetParent) return 'no-btn';
       btn.click();
       return 'btn-clicked';
-    }""", kw)
-    if r2 == 'no-btn':
-        return 'no-btn'
+    }""",
+        kw,
+    )
+    if r2 == "no-btn":
+        return "no-btn"
     await page.wait_for_timeout(1500)
 
     # 3) 点确认框「确定」
@@ -68,13 +75,13 @@ async def _delete_one_js(page, kw: str) -> str:
       if (alt.length) { alt[alt.length - 1].click(); return 'confirmed-alt'; }
       return 'no-confirm';
     }""")
-    if r3.startswith('no-'):
+    if r3.startswith("no-"):
         return r3
     await page.wait_for_timeout(3000)
 
     # 4) 等确认框 mask 彻底消失（残留会拦截下一条）
     for _ in range(20):
-        n = await page.evaluate("""() =>
+        await page.evaluate("""() =>
           document.querySelectorAll('[class*="meta-dialog-mask"]')
           .length""")
         visible = await page.evaluate("""() =>
@@ -96,7 +103,7 @@ async def main() -> int:
 
     hub = BrowserHub.instance()
     await hub.start()
-    p = get_provider("metaso")
+    get_provider("metaso")
     page = await hub.ensure_page("metaso")
     await page.goto("https://metaso.cn/", wait_until="domcontentloaded")
     await page.wait_for_timeout(4500)
@@ -125,7 +132,7 @@ async def main() -> int:
             break
         t = cur[0]
         status = await _delete_one_js(page, t[:12])
-        if status.startswith('confirmed'):
+        if status.startswith("confirmed"):
             deleted += 1
             print(f"  已删: {t[:35]!r}", file=sys.stderr)
         else:

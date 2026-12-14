@@ -64,8 +64,7 @@ def main() -> int:
                 print(f"跳转 {spec.url} 失败: {exc}", file=sys.stderr)
 
             print(
-                f"已打开 {spec.name} 窗口: {spec.url}\n"
-                f"请在窗口中完成登录，完成后关闭浏览器窗口即可。",
+                f"已打开 {spec.name} 窗口: {spec.url}\n请在窗口中完成登录，完成后关闭浏览器窗口即可。",
                 file=sys.stderr,
             )
 

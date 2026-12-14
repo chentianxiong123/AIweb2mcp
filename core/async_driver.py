@@ -175,6 +175,7 @@ _WAIT_PROMISE_JS = r"""([timeoutMs, tickSrc, needStable]) => new Promise((resolv
 });
 """
 
+
 # ---- 全局输入锁（跨页面的鼠标/键盘是浏览器全局状态）----
 # CDP `Input.dispatchMouseEvent` 走的是**浏览器级**输入管道：
 #   ① 鼠标位置是全局的 → 两个页面同时发会互相覆盖
@@ -233,8 +234,7 @@ class AsyncWebDriver:
     # -- 输入框 --------------------------------------------------------
 
     async def pick_input(self) -> Locator | None:
-        sels = selector_candidates(self.p.input_selector) + [
-            '[contenteditable="true"]', '[role="textbox"]', "textarea"]
+        sels = selector_candidates(self.p.input_selector) + ['[contenteditable="true"]', '[role="textbox"]', "textarea"]
         seen: set[str] = set()
         for sel in sels:
             if sel in seen:
@@ -259,9 +259,7 @@ class AsyncWebDriver:
     async def _largest(self, loc: Locator) -> Locator:
         best, area = 0, -1
         for i in range(await loc.count()):
-            box = await loc.nth(i).evaluate(
-                "el => {const r = el.getBoundingClientRect(); return r.width * r.height}"
-            )
+            box = await loc.nth(i).evaluate("el => {const r = el.getBoundingClientRect(); return r.width * r.height}")
             if box > area:
                 best, area = i, box
         return loc.nth(best)
@@ -306,7 +304,7 @@ class AsyncWebDriver:
             # macOS 的 Command 键在 Playwright 里是 Meta；配置里统一写 Control
             shortcut = self.p.new_chat_shortcut
             if IS_MACOS and shortcut.startswith("Control+"):
-                shortcut = "Meta+" + shortcut[len("Control+"):]
+                shortcut = "Meta+" + shortcut[len("Control+") :]
             await self.page.keyboard.press(shortcut)
             await self._wait_input_ready()
         except Exception:
@@ -353,11 +351,9 @@ class AsyncWebDriver:
                     ease = 1 - (1 - t) ** 3
                     cx = x + (tx - x) * ease + random.uniform(-1.5, 1.5)
                     cy = y + (ty - y) * ease + random.uniform(-1.5, 1.5)
-                    await cdp.send("Input.dispatchMouseEvent", {
-                        "type": "mouseMoved", "x": cx, "y": cy})
+                    await cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": cx, "y": cy})
                     await asyncio.sleep(random.uniform(0.008, 0.02))
-                await cdp.send("Input.dispatchMouseEvent", {
-                    "type": "mouseMoved", "x": tx, "y": ty})
+                await cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tx, "y": ty})
             except Exception:
                 pass
             await box.click()
@@ -376,9 +372,7 @@ class AsyncWebDriver:
         try:
             await self.page.wait_for_selector(selector, timeout=8000)
         except Exception as exc:
-            raise SelectorError(
-                f"平台 {self.p.key} 未找到模型「{model}」的切换元素: {selector!r}"
-            ) from exc
+            raise SelectorError(f"平台 {self.p.key} 未找到模型「{model}」的切换元素: {selector!r}") from exc
         tab = self.page.locator(selector).first
         # 浏览器级点击 → 全局串行（跨平台并发不打架）
         async with _input_guard():
@@ -406,8 +400,7 @@ class AsyncWebDriver:
             open_sel = cfg.get("selector") or ""
             item_tpl = cfg.get("item_selector") or ""
             if not open_sel or not item_tpl:
-                raise SelectorError(
-                    f"平台 {self.p.key} 选型「{name}」未配 selector/item_selector")
+                raise SelectorError(f"平台 {self.p.key} 选型「{name}」未配 selector/item_selector")
             item_sel = item_tpl.format(value=val)
             # 控件不在当前页面（会话页无搜索范围下拉）→ 跳过（默认值安全，不重设）
             if await self.page.locator(open_sel).count() == 0:
@@ -424,8 +417,7 @@ class AsyncWebDriver:
                 await self.page.wait_for_timeout(500)
                 item = self.page.locator(item_sel).first
                 if await item.count() == 0:
-                    raise SelectorError(
-                        f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
+                    raise SelectorError(f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
                 await item.click()
             await self.page.wait_for_timeout(500)
 
@@ -446,8 +438,7 @@ class AsyncWebDriver:
         # 2) 无静态 file input → file chooser 模式
         sel = self.p.upload_box_selector or ""
         if not sel:
-            raise UploadError(
-                f"平台 {self.p.key} 无静态 file input 且未配 upload_box_selector，无法上传")
+            raise UploadError(f"平台 {self.p.key} 无静态 file input 且未配 upload_box_selector，无法上传")
         box = self.page.locator(sel).first
         if await box.count() == 0:
             raise UploadError(f"平台 {self.p.key} 上传框未出现: {sel!r}")
@@ -473,7 +464,8 @@ class AsyncWebDriver:
         if cur != expected:
             raise SessionLostError(
                 f"会话在「{stage}」丢失/串话：期望「{expected[:40]}」"
-                f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。")
+                f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。"
+            )
 
     async def _current_title(self) -> str:
         """当前会话标题。基类无此概念；商汤子类读首条 user 消息。"""
@@ -482,8 +474,14 @@ class AsyncWebDriver:
     # ---- 附件状态机（统一事件驱动，见 docs/event-driven-wait.md）----
     _UPLOAD_CHIP_SEL = '[class*="FileDisplay_container" i], [class*="file-item" i]'
     _UPLOAD_BUSY_MARKERS = (
-        "上传文档中", "上传中", "内容复杂，努力解析中", "努力解析中",
-        "解析中", "理解文档中", "正在解析", "处理中",
+        "上传文档中",
+        "上传中",
+        "内容复杂，努力解析中",
+        "努力解析中",
+        "解析中",
+        "理解文档中",
+        "正在解析",
+        "处理中",
     )
 
     async def _input_area_chip_texts(self) -> list[str]:
@@ -494,11 +492,13 @@ class AsyncWebDriver:
         以输入框为锚点向上找共同祖先，只取该子树。找不到输入框时退回全页，
         但生产路径（send 前后）输入框必然存在。
         """
-        return await self.page.evaluate(
-            r"""(sel) => {
+        return (
+            await self.page.evaluate(
+                r"""(sel) => {
               const cards = [...document.querySelectorAll(sel)].filter(e => e.offsetParent);
               if (!cards.length) return [];
-              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(e => e.offsetParent);
+              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')]
+                .filter(e => e.offsetParent);
               // 主框 placeholder=“请输入你想商量的问题”；次框（空 placeholder）是隐藏镜像。
               const box = boxes.find(e => (e.placeholder || '').includes('请输入')) || boxes[0];
               if (!box) return cards.map(e => (e.innerText || '').trim().replace(/\s+/g, ' '));
@@ -513,8 +513,10 @@ class AsyncWebDriver:
               return cards.filter(inInputArea)
                           .map(e => (e.innerText || '').trim().replace(/\s+/g, ' '));
             }""",
-            self._UPLOAD_CHIP_SEL,
-        ) or []
+                self._UPLOAD_CHIP_SEL,
+            )
+            or []
+        )
 
     async def _clear_pending_uploads(self) -> None:
         """上传前点掉输入区待发卡（绝不 reload）。
@@ -523,9 +525,11 @@ class AsyncWebDriver:
         不影响当前会话；reload 在单页应用里会丢选中会话（错序），禁用。
         只点输入区卡；清完仍有残留 → 明确报错，不带旧附件继续。
         """
-        clicked = await self.page.evaluate(
-            """(sel) => {
-              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')].filter(e => e.offsetParent);
+        clicked = (
+            await self.page.evaluate(
+                """(sel) => {
+              const boxes = [...document.querySelectorAll('textarea, [contenteditable="true"]')]
+                .filter(e => e.offsetParent);
               const box = boxes.find(e => (e.placeholder || '').includes('请输入')) || boxes[0];
               if (!box) return 0;
               const inInputArea = (card) => {
@@ -546,38 +550,37 @@ class AsyncWebDriver:
               }
               return n;
             }""",
-            self._UPLOAD_CHIP_SEL,
-        ) or 0
+                self._UPLOAD_CHIP_SEL,
+            )
+            or 0
+        )
         if clicked:
             await self.page.wait_for_timeout(600)
             left = await self._input_area_chip_texts()
             if left:
                 raise UploadError(
-                    f"平台 {self.p.key} 上传前未能清干净输入区旧附件"
-                    f"（点关闭后仍剩 {left!r}），拒绝继续上传")
+                    f"平台 {self.p.key} 上传前未能清干净输入区旧附件（点关闭后仍剩 {left!r}），拒绝继续上传"
+                )
 
-    async def _wait_upload_ready(self, name: str, pre_existing: set[str],
-                                 timeout: float = 60.0) -> None:
+    async def _wait_upload_ready(self, name: str, pre_existing: set[str], timeout: float = 60.0) -> None:
         """等新卡片进入完成态。进行时文案在 → 继续等；超时 → UploadError。
 
         无卡片平台（静态 input）：set_files 成功即就绪，直接返回——但先确认
         页面确实没有卡片节点，避免刚上传未渲染就误放行（有卡片平台不走此路）。
         """
         stem = name.rsplit(".", 1)[0] if "." in name else name
-        has_any = await self.page.evaluate(
-            "(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
+        has_any = await self.page.evaluate("(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
         if not has_any:
             return  # 无卡片 UI 平台：浏览器已收文件即就绪
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            fresh = [t for t in await self._input_area_chip_texts()
-                     if t not in pre_existing and stem in t]
+            fresh = [t for t in await self._input_area_chip_texts() if t not in pre_existing and stem in t]
             if fresh and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
                 return
             await self.page.wait_for_timeout(500)
         raise UploadError(
-            f"平台 {self.p.key} 文件 {name!r} 未进入可发送状态（等待超时："
-            "新附件卡未出现或仍在上传/解析中，旧附件不算）")
+            f"平台 {self.p.key} 文件 {name!r} 未进入可发送状态（等待超时：新附件卡未出现或仍在上传/解析中，旧附件不算）"
+        )
 
     async def _attach_file(self, *, name: str, set_files) -> None:
         """附件时序唯一入口：守卫会话 → 清待发 → 快照 → 设文件 → 等完成 → 守卫会话。
@@ -597,6 +600,7 @@ class AsyncWebDriver:
     async def upload_file(self, path: str) -> None:
         """上传本地文件（通用实现，见 docs/file-upload.md）。失败明确抛错。"""
         import pathlib
+
         f = pathlib.Path(path).expanduser()
         if not f.is_file():
             raise UploadError(f"文件不存在: {path!r}")
@@ -609,8 +613,8 @@ class AsyncWebDriver:
                     await target.set_input_files(abs_path)
                 except Exception as e:
                     raise UploadError(
-                        f"平台 {self.p.key} 静态 file input 设置失败"
-                        f"（可能文件类型不在平台 accept 白名单）: {e}") from e
+                        f"平台 {self.p.key} 静态 file input 设置失败（可能文件类型不在平台 accept 白名单）: {e}"
+                    ) from e
             else:
                 # 必须真实 locator.click()：JS dispatchEvent 不被 React 接收（实测）
                 try:
@@ -620,13 +624,12 @@ class AsyncWebDriver:
                     await chooser.set_files(abs_path)
                 except Exception as e:
                     raise UploadError(
-                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
-                        f"{self.p.upload_box_selector!r}: {e}") from e
+                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
+                    ) from e
 
         await self._attach_file(name=pathlib.Path(abs_path).name, set_files=_set)
 
-    async def upload_payload(self, name: str, buffer: bytes,
-                             mime: str = "text/plain") -> None:
+    async def upload_payload(self, name: str, buffer: bytes, mime: str = "text/plain") -> None:
         """内存上传（不落盘）：Playwright FilePayload 直传，见 docs/bundler.md。"""
         payload = {"name": name, "mimeType": mime, "buffer": buffer}
 
@@ -636,8 +639,7 @@ class AsyncWebDriver:
                 try:
                     await target.set_input_files(payload)
                 except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 静态 file input 设置失败（FilePayload）: {e}") from e
+                    raise UploadError(f"平台 {self.p.key} 静态 file input 设置失败（FilePayload）: {e}") from e
             else:
                 try:
                     async with self.page.expect_file_chooser(timeout=10000) as fc:
@@ -646,8 +648,8 @@ class AsyncWebDriver:
                     await chooser.set_files(payload)
                 except Exception as e:
                     raise UploadError(
-                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
-                        f"{self.p.upload_box_selector!r}: {e}") from e
+                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
+                    ) from e
 
         await self._attach_file(name=name, set_files=_set)
 
@@ -697,8 +699,8 @@ class AsyncWebDriver:
         if ready:
             try:
                 await self.page.wait_for_selector(
-                    " | ".join(f"{s} >> visible=true" for s in ready),
-                    state="visible", timeout=20000)
+                    " | ".join(f"{s} >> visible=true" for s in ready), state="visible", timeout=20000
+                )
             except Exception:
                 pass
         # 删掉旧的固定 wait_for_timeout(3000)：ready_selector 已事件驱动等过页面就绪，
@@ -770,8 +772,8 @@ class AsyncWebDriver:
         n = await els.count()
         if n == 0:
             raise SelectorError(
-                f"消息区选择器配了却没命中: {self.p.message_list_selector!r}"
-                f"（平台 {self.p.key}，可能改版了）")
+                f"消息区选择器配了却没命中: {self.p.message_list_selector!r}（平台 {self.p.key}，可能改版了）"
+            )
         start = n - 1 if self.p.last_message_only else 0
         excludes = list(self.p.exclude_selectors or [])
         txt = ""
@@ -809,14 +811,13 @@ class AsyncWebDriver:
         except Exception:
             pass
         if await loc.count() == 0:
-            raise SelectorError(
-                f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
+            raise SelectorError(f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
         return self._normalize(await loc.last.inner_text())
 
     def _extract_answer(self, text: str, prompt: str) -> str:
         norm_prompt = self._normalize(prompt)
         idx = text.find(norm_prompt)
-        ans = text[idx + len(norm_prompt):] if idx >= 0 else text
+        ans = text[idx + len(norm_prompt) :] if idx >= 0 else text
         ans = ans.strip()
         if len(ans) > self.p.answer_max_len:
             ans = ans[: self.p.answer_max_len]
@@ -833,39 +834,42 @@ class AsyncWebDriver:
         且用 evaluate 返回的 Promise（Playwright 自动 await）。
         失败就抛错，不藏。
         """
-        deadline = time.monotonic() + timeout
+        time.monotonic() + timeout
         gen_sel = self.p.generating_selector or ""
-        need_stable = STABLE_ROUNDS if gen_sel else (
-            self.p.fallback_stable_rounds or FALLBACK_STABLE)
-        exclude = (self.p.exclude_selectors or ())
+        need_stable = STABLE_ROUNDS if gen_sel else (self.p.fallback_stable_rounds or FALLBACK_STABLE)
+        exclude = self.p.exclude_selectors or ()
         captcha_css = ",".join(s for s in CAPTCHA_SELECTORS if not s.startswith("text="))
         captcha_texts = [s[5:] for s in CAPTCHA_SELECTORS if s.startswith("text=")]
-        cfg = [self.p.message_list_selector, gen_sel, need_stable,
-               exclude[0] if exclude else "", prompt, captcha_css, captcha_texts,
-               self._normalize(prompt)]
+        cfg = [
+            self.p.message_list_selector,
+            gen_sel,
+            need_stable,
+            exclude[0] if exclude else "",
+            prompt,
+            captcha_css,
+            captcha_texts,
+            self._normalize(prompt),
+        ]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve
         await self.page.evaluate(_OBSERVER_INIT_JS, cfg)
-        state = await self.page.evaluate(_WAIT_PROMISE_JS,
-                                         [timeout * 1000, _OBSERVER_TICK_JS, need_stable])
+        state = await self.page.evaluate(_WAIT_PROMISE_JS, [timeout * 1000, _OBSERVER_TICK_JS, need_stable])
 
-        if state == 'captcha':
+        if state == "captcha":
             if self.headless:
                 raise CaptchaError("检测到安全验证（headless 模式无法人工通过）")
             sysapi.handle_captcha(self.p.key)
             # 等人工处理：再挂一次 Promise（验证码消失后继续等回答）
-            state = await self.page.evaluate(_WAIT_PROMISE_JS,
-                                             [CAPTCHA_WAIT * 1000, _OBSERVER_TICK_JS, need_stable])
-            if state == 'captcha':
+            state = await self.page.evaluate(_WAIT_PROMISE_JS, [CAPTCHA_WAIT * 1000, _OBSERVER_TICK_JS, need_stable])
+            if state == "captcha":
                 raise CaptchaError("验证码人工处理超时")
-        if state != 'done':
+        if state != "done":
             raise TimeoutError("等待回答超时")
         txt = await self._messages_text()
         if not txt:
             raise TimeoutError("等待回答超时（回答区为空）")
         direct = await self._answer_text()
         return (direct or self._extract_answer(txt, prompt))[: self.p.answer_max_len]
-
 
     async def wait_login_state(self, timeout: float = 10.0) -> None:
         """事件驱动等登录态渲染：轮询到 logged_in/logged_out 任一选择器出现。
@@ -899,8 +903,7 @@ class AsyncWebDriver:
         if out_sels:
             loc = await self._first_present(out_sels)
             return loc is None
-        raise SelectorError(
-            f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")
+        raise SelectorError(f"平台 {self.p.key} 没配任何登录态选择器，无法判断是否掉登录")
 
 
 class SenseTimeDriver(AsyncWebDriver):
@@ -961,8 +964,7 @@ class SenseTimeDriver(AsyncWebDriver):
             if txt and (title.startswith(txt) or txt in title):
                 await el.click()
                 try:
-                    await self.page.wait_for_selector(self._STOP, state="hidden",
-                                                      timeout=30000)
+                    await self.page.wait_for_selector(self._STOP, state="hidden", timeout=30000)
                 except Exception:
                     pass
                 return True
@@ -987,15 +989,12 @@ class SenseTimeDriver(AsyncWebDriver):
             self._expected_cid = cid
             return
         if not cid or not await self._click_title(cid):
-            raise SessionLostError(
-                f"商汤侧边栏找不到会话「{cid[:30]}」——可能被删了/被滚出视野，"
-                f"请重新握手。")
+            raise SessionLostError(f"商汤侧边栏找不到会话「{cid[:30]}」——可能被删了/被滚出视野，请重新握手。")
         await self._wait_history_rendered()
         cur2 = await self._current_title()
         # _click_title 用前缀匹配，标题可能被截断；第一条用户消息应与 cid 一致或以其为前缀
         if cur2 != cid and not (cur2.startswith(cid) or cid.startswith(cur2)):
-            raise SessionLostError(
-                f"选会话后标题不一致：期望「{cid[:40]}」当前「{cur2[:40]}」，拒绝继续。")
+            raise SessionLostError(f"选会话后标题不一致：期望「{cid[:40]}」当前「{cur2[:40]}」，拒绝继续。")
         self._expected_cid = cur2 or cid
 
     async def _expected_session_title(self) -> str:
@@ -1011,7 +1010,8 @@ class SenseTimeDriver(AsyncWebDriver):
             return
         raise SessionLostError(
             f"会话在「{stage}」丢失/串话：期望「{expected[:40]}」"
-            f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。")
+            f"当前「{cur[:40]}」。绝不在错会话上传或发送，请重新续接。"
+        )
 
     async def _current_title(self) -> str:
         """当前会话标题 = 消息区首条 user 消息（商汤会话标题 = 首条提问）。
@@ -1066,8 +1066,7 @@ class SenseTimeDriver(AsyncWebDriver):
         drop_sel = mcfg.get("selector", "")
         drop = self.page.locator(drop_sel).first
         if await drop.count() == 0:
-            raise SelectorError(
-                f"平台 {self.p.key} 模型下拉未出现: {drop_sel!r}")
+            raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {drop_sel!r}")
         # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
         async with _input_guard():
             await drop.click()
@@ -1075,12 +1074,10 @@ class SenseTimeDriver(AsyncWebDriver):
             # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
             item_sel = mcfg.get("item_selector", "")
             if not item_sel:
-                raise SelectorError(
-                    f"平台 {self.p.key} 没配模型项选择器 item_selector")
+                raise SelectorError(f"平台 {self.p.key} 没配模型项选择器 item_selector")
             item = self.page.locator(f"{item_sel}:has-text('{model}')").first
             if await item.count() == 0:
-                raise SelectorError(
-                    f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
+                raise SelectorError(f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
             await item.click()
             await self.page.wait_for_timeout(600)
 
@@ -1108,21 +1105,23 @@ class SenseTimeDriver(AsyncWebDriver):
                 # 目标「开」+ 没找到 → 明确报错（不静默）
                 if not target_on:
                     continue
-                raise SelectorError(
-                    f"平台 {self.p.key} 选项「{name}」开关未出现: {sel!r}")
+                raise SelectorError(f"平台 {self.p.key} 选项「{name}」开关未出现: {sel!r}")
 
-            async def _is_selected() -> str:
+            async def _is_selected(sel: str = sel) -> str:
                 # 返回 'on'/'off'：读按钮 class 是否带 selected。
                 # sel 可能含 Playwright 伪类（:has-text），原生 querySelector 不支持 → 用 locator。
                 lc = self.page.locator(sel).first
-                return 'unknown' if await lc.count() == 0 else await lc.evaluate(
-                    "(b) => /selected/i.test(b.className||'') ? 'on' : 'off'")
+                return (
+                    "unknown"
+                    if await lc.count() == 0
+                    else await lc.evaluate("(b) => /selected/i.test(b.className||'') ? 'on' : 'off'")
+                )
 
             for _ in range(3):
                 cur = await _is_selected()
-                if cur == 'unknown':
+                if cur == "unknown":
                     continue
-                if (cur == 'on') == target_on:
+                if (cur == "on") == target_on:
                     break  # 已是目标态，不用点
                 async with _input_guard():
                     await loc.click()
@@ -1135,12 +1134,12 @@ class SenseTimeDriver(AsyncWebDriver):
                     pass
             # 最终验证（不兜底：切不到位就抛错，明确报）
             final = await _is_selected()
-            if final == 'unknown':
+            if final == "unknown":
                 return  # 读不到状态（选择器没匹配上），不静默造假
-            if (final == 'on') != target_on:
+            if (final == "on") != target_on:
                 raise SelectorError(
-                    f"平台 {self.p.key} 选项「{name}」切不到目标态「{val}」"
-                    f"（当前={'开' if final == 'on' else '关'}）")
+                    f"平台 {self.p.key} 选项「{name}」切不到目标态「{val}」（当前={'开' if final == 'on' else '关'}）"
+                )
 
     async def new_chat(self) -> None:
         await super().new_chat()
@@ -1150,13 +1149,16 @@ class SenseTimeDriver(AsyncWebDriver):
 
     async def _wait_new_chat_empty(self, timeout: float = 10.0) -> None:
         """等新会话消息区清空（商汤 new_chat 后旧消息异步移除）。"""
-        sel = self.p.message_list_selector or "[class*=\"content_msg-container\"]"
+        sel = self.p.message_list_selector or '[class*="content_msg-container"]'
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             n = await self.page.locator(sel).count()
             # 消息区项数 <= 1（只剩占位/空）视为新会话
             if n <= 1:
-                txt = await self.page.evaluate(f"() => {{ const e=document.querySelector({json.dumps(sel)}); return e? (e.innerText||'').trim():''; }}")
+                txt = await self.page.evaluate(
+                    f"() => {{ const e=document.querySelector({json.dumps(sel)});"
+                    " return e? (e.innerText||'').trim():''; }}"
+                )
                 if not txt:
                     return
             await asyncio.sleep(0.5)

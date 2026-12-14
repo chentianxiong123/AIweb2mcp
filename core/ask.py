@@ -2,22 +2,17 @@
 
 from __future__ import annotations
 
-import json
-
-from core.config import DATA_DIR, load_providers
-
-STATE_FILE = DATA_DIR / "state.json"
+from core.config import load_providers
+from core.state_store import STATE_FILE, load_state, save_state  # noqa: F401  (STATE_FILE 兼容导出)
+from core.state_store import set_enabled as _store_set_enabled
 
 
 def _state() -> dict:
-    try:
-        return json.loads(STATE_FILE.read_text(encoding="utf-8"))
-    except Exception:
-        return {"login": {}, "enabled": {}}
+    return load_state()
 
 
 def _save(s: dict) -> None:
-    STATE_FILE.write_text(json.dumps(s, ensure_ascii=False, indent=2), encoding="utf-8")
+    save_state(s)
 
 
 def list_llms() -> list[dict]:
@@ -25,23 +20,22 @@ def list_llms() -> list[dict]:
     s = _state()
     out = []
     for k, p in load_providers().items():
-        out.append({
-            "key": k,
-            "name": p.name,
-            "url": p.url,
-            "logged_in": bool(s["login"].get(k)),
-            "enabled": bool(s["enabled"].get(k, True)),  # 默认全开
-            "models": list((p.models or {}).get("list") or []),
-        })
+        out.append(
+            {
+                "key": k,
+                "name": p.name,
+                "url": p.url,
+                "logged_in": bool(s["login"].get(k)),
+                "enabled": bool(s["enabled"].get(k, True)),  # 默认全开
+                "models": list((p.models or {}).get("list") or []),
+            }
+        )
     return out
 
 
 def set_enabled(platform: str, on: bool) -> dict:
     """供应商启停开关（不参与调度=关）。"""
-    s = _state()
-    s.setdefault("enabled", {})
-    s["enabled"][platform] = bool(on)
-    _save(s)
+    _store_set_enabled(platform, on)
     return {"platform": platform, "enabled": bool(on)}
 
 

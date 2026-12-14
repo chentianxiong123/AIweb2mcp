@@ -28,6 +28,7 @@ def check_login(platform: str) -> bool:
     import asyncio
 
     from core.hub import BrowserHub
+
     try:
         r = asyncio.run(BrowserHub.instance().check_login(platform))
         return bool(r.get("logged_in"))
@@ -37,6 +38,7 @@ def check_login(platform: str) -> bool:
 
 def _notify_enabled(kind: str) -> bool:
     from core.config import get_notify_flags
+
     f = get_notify_flags()
     return f["notify"] and f[kind]
 

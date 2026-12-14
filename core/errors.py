@@ -8,6 +8,7 @@
 
 错误码是**对外契约**，一旦发布不改名（下游可能硬编码判断）；新增可以，改名不行。
 """
+
 from __future__ import annotations
 
 import functools
@@ -72,6 +73,7 @@ def mcp_error_contract(fn: Callable[..., Awaitable[str]]) -> Callable[..., Await
     logger = logging.getLogger(f"aiweb2mcp.mcp.{fn.__name__}")
     if not logger.handlers:  # 每个工具一个 handler，写同一文件
         from core.config import LOGS_DIR
+
         LOGS_DIR.mkdir(parents=True, exist_ok=True)
         fh = logging.FileHandler(LOGS_DIR / "mcp_calls.log", encoding="utf-8")
         fh.setFormatter(logging.Formatter("%(asctime)s %(name)s %(levelname)s %(message)s"))
@@ -103,7 +105,7 @@ def mcp_error_contract(fn: Callable[..., Awaitable[str]]) -> Callable[..., Await
             code = "OK"
             if isinstance(result, str):
                 s = result.strip()
-                if s.startswith("{") and "\"error\"" in s[:40]:
+                if s.startswith("{") and '"error"' in s[:40]:
                     try:
                         code = json.loads(s).get("error", "ERR")
                     except Exception:
@@ -113,8 +115,7 @@ def mcp_error_contract(fn: Callable[..., Awaitable[str]]) -> Callable[..., Await
         except Exception as exc:
             code = _code_for(exc)
             tb = traceback.format_exc()
-            logger.error("EXC %s [%s] %s: %s\n%s", fn.__name__, digest,
-                         type(exc).__name__, str(exc)[:200], tb)
+            logger.error("EXC %s [%s] %s: %s\n%s", fn.__name__, digest, type(exc).__name__, str(exc)[:200], tb)
             msg = str(exc) or exc.__class__.__name__
             return error_json(code, msg)
 

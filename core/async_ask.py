@@ -41,21 +41,26 @@ async def _rate_limit_async(platform: str) -> None:
         _rate_last[platform] = time.monotonic()
 
 
-
-
 async def _open_ready_async(page, provider) -> None:
     """跳转平台页并等就绪元素（async）。"""
     await page.goto(provider.url, wait_until="domcontentloaded", timeout=45000)
     if provider.ready_selector:
         try:
-            await page.locator(provider.ready_selector).first.wait_for(
-                state="visible", timeout=30000
-            )
+            await page.locator(provider.ready_selector).first.wait_for(state="visible", timeout=30000)
         except Exception:
             pass
 
 
-async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: str = "", options: dict | None = None, timeout: float = 90.0, file: str = "", file_payload: dict | None = None) -> dict:
+async def ask_llm_async(
+    platform: str,
+    prompt: str,
+    consumer: str = "",
+    model: str = "",
+    options: dict | None = None,
+    timeout: float = 90.0,
+    file: str = "",
+    file_payload: dict | None = None,
+) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
     consumer 为下游身份（token），绑定持久会话：一个 token = 一个上游会话。
@@ -106,14 +111,14 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 if (entry.get("url") or cid) and not await drv.session_alive():
                     sessions.pool.delete(consumer)
                     raise SessionLostError(
-                        "token 绑定的上游会话已失效（被删/过期），已自动解绑。"
-                        "请重新握手拿新 token。")
+                        "token 绑定的上游会话已失效（被删/过期），已自动解绑。请重新握手拿新 token。"
+                    )
 
                 # 提问前检查登录态：掉登录就明确报错，不静默等到超时
                 if not await drv.check_logged_in():
                     raise LoginExpiredError(
-                        f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），"
-                        f"请在管理台重新登录后再试")
+                        f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），请在管理台重新登录后再试"
+                    )
 
                 # 模型/选项都是**会话属性**：新建会话才设置（页面有模型切换 tab）；
                 # 续接时用会话已有的模型/开关，不重设（会话页无模型 tab，重设会
@@ -128,8 +133,8 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 if file_payload:
                     # 内存上传（不落盘）：Playwright 原生接受 FilePayload {name,mimeType,buffer}
                     await drv.upload_payload(
-                        file_payload["name"], file_payload["buffer"],
-                        file_payload.get("mime", "text/plain"))
+                        file_payload["name"], file_payload["buffer"], file_payload.get("mime", "text/plain")
+                    )
                 elif file:
                     await drv.upload_file(file)
                 # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
@@ -145,17 +150,21 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 scheduler.commit(platform)
                 if result_cid:
                     # 平台/模式保持握手时的绑定（传空 = 不改）
-                    sessions.pool.bind(consumer, platform, model,
-                                       result_cid, result_url, count=False)
+                    sessions.pool.bind(consumer, platform, model, result_cid, result_url, count=False)
                 sysapi.notify(platform, True)
                 # 任务日志（轻量运维事实，不记 token；用量统计在归档时做）
-                tasks.log_task(platform, "done",
-                               duration_ms=int((time.time() - t0) * 1000),
-                               consumer=consumer, client_name=client_name, model=model)
-                return {"answer": answer, "conversation_id": result_cid,
-                        "platform": platform, "model": model}
+                tasks.log_task(
+                    platform,
+                    "done",
+                    duration_ms=int((time.time() - t0) * 1000),
+                    consumer=consumer,
+                    client_name=client_name,
+                    model=model,
+                )
+                return {"answer": answer, "conversation_id": result_cid, "platform": platform, "model": model}
             except Exception as exc:
                 from core.driver import BundlerError, UploadError
+
                 # 文件校验/打包失败是本地错误，不该触发平台冷却（商汤没收到请求）
                 if not isinstance(exc, (UploadError, BundlerError)):
                     scheduler.on_error(platform)
@@ -164,12 +173,16 @@ async def ask_llm_async(platform: str, prompt: str, consumer: str = "", model: s
                 # 下次请求前重建——不让下一次复用可能僵死的 page。
                 hub.mark_unhealthy(platform)
                 # 失败也记一条任务日志（不记 token）
-                tasks.log_task(platform, "error",
-                               duration_ms=int((time.time() - t0) * 1000),
-                               consumer=consumer, client_name=client_name, model=model,
-                               error=f"{type(exc).__name__}: {exc}",
-                               url=getattr(page, 'url', '') if page is not None else '')
+                tasks.log_task(
+                    platform,
+                    "error",
+                    duration_ms=int((time.time() - t0) * 1000),
+                    consumer=consumer,
+                    client_name=client_name,
+                    model=model,
+                    error=f"{type(exc).__name__}: {exc}",
+                    url=getattr(page, "url", "") if page is not None else "",
+                )
                 raise
     finally:
         gate.release_chat()
-

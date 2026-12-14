@@ -11,15 +11,16 @@
 from __future__ import annotations
 
 import functools
-import json
 from pathlib import Path
 from urllib.parse import urlparse
 
 from core.browser import BrowserSession
-from core.config import DATA_DIR, load_providers
+from core.config import load_providers
+from core.store import DATA_DIR, read_json, write_json
 from core.task_gate import gate
 
 DEFAULT_EXPORT = DATA_DIR / "login_state_export.json"
+
 
 def _inspect_gate(fn):
     """Cookie 操作走全局闸门（inspect 类）。
@@ -28,6 +29,7 @@ def _inspect_gate(fn):
     而 hub 的常驻浏览器正占着它 —— 两个 Chrome 抢同一 profile 会互杀
     （实测 TargetClosedError）。闸门保证同一时间只有一类任务在跑。
     """
+
     @functools.wraps(fn)
     def wrapper(*args, **kwargs):
         gate.acquire_inspect()
@@ -35,6 +37,7 @@ def _inspect_gate(fn):
             return fn(*args, **kwargs)
         finally:
             gate.release_inspect()
+
     return wrapper
 
 
@@ -54,7 +57,7 @@ def export_state(path: str = "") -> str:
 @_inspect_gate
 def import_state(path: str) -> int:
     """从导出的 JSON 注入登录态（add_cookies），返回注入 cookie 数。"""
-    data = json.loads(open(path, encoding="utf-8").read())
+    data = read_json(path)
     cookies = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
@@ -83,11 +86,11 @@ def _host(url: str) -> str:
 
 def _match(cdomain: str, host: str) -> bool:
     """cookie 域与平台 host 是否匹配（含子域）。"""
-    c = cdomain.lstrip('.').lower()
+    c = cdomain.lstrip(".").lower()
     h = host.lower()
     if not c or not h:
         return False
-    return c == h or c.endswith('.' + h) or h.endswith('.' + c)
+    return c == h or c.endswith("." + h) or h.endswith("." + c)
 
 
 @_inspect_gate
@@ -107,11 +110,9 @@ def platform_cookie_map() -> dict[str, dict]:
         # 剔除被更具体的平台“占走”的 cookie（host 更长者优先）
         own = []
         for c in matched:
-            cd = c.get("domain", "").lstrip('.').lower()
+            cd = c.get("domain", "").lstrip(".").lower()
             if any(
-                _host(q.url) != host
-                and _match(cd, _host(q.url))
-                and len(_host(q.url)) > len(host)
+                _host(q.url) != host and _match(cd, _host(q.url)) and len(_host(q.url)) > len(host)
                 for q in providers.values()
             ):
                 continue
@@ -121,9 +122,16 @@ def platform_cookie_map() -> dict[str, dict]:
             "name": p.name,
             "host": host,
             "count": len(own),
-            "cookies": [{"name": c["name"], "domain": c.get("domain", ""), "path": c.get("path", "/"),
-                          "expires": c.get("expires"), "value_len": len(c.get("value", ""))}
-                         for c in own],
+            "cookies": [
+                {
+                    "name": c["name"],
+                    "domain": c.get("domain", ""),
+                    "path": c.get("path", "/"),
+                    "expires": c.get("expires"),
+                    "value_len": len(c.get("value", "")),
+                }
+                for c in own
+            ],
         }
     return result
 
@@ -153,7 +161,7 @@ def import_platform(key: str) -> int:
     path = _cookie_path(key)
     if not __import__("os").path.exists(path):
         raise FileNotFoundError(f"无导出文件: {path}")
-    data = json.loads(open(path, encoding="utf-8").read())
+    data = read_json(path)
     cs = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
@@ -176,10 +184,19 @@ def add_cookie(key: str, name: str, value: str, domain: str, path: str = "/") ->
     """手动加一个 cookie。"""
     bs = BrowserSession()
     with bs.session() as ctx:
-        ctx.add_cookies([{
-            "name": name, "value": value, "domain": domain, "path": path,
-            "httpOnly": False, "secure": False, "sameSite": "Lax",
-        }])
+        ctx.add_cookies(
+            [
+                {
+                    "name": name,
+                    "value": value,
+                    "domain": domain,
+                    "path": path,
+                    "httpOnly": False,
+                    "secure": False,
+                    "sameSite": "Lax",
+                }
+            ]
+        )
     return True
 
 
@@ -197,9 +214,10 @@ VAULT_DIR = STATE_DIR / "vault"
 def _safe_name(name: str) -> str:
     """快照名只接受安全文件名字符，防路径穿越。"""
     import re
+
     if not name or len(name) > 60:
         raise ValueError("快照名不能为空且不超过 60 字符")
-    safe = re.sub(r'[^\w\u4e00-\u9fff\-]', '_', name)
+    safe = re.sub(r"[^\w\u4e00-\u9fff\-]", "_", name)
     if safe in (".", ".."):
         raise ValueError("非法快照名")
     return safe
@@ -224,8 +242,7 @@ def vault_save(key: str, name: str) -> dict:
     with bs.session() as ctx:
         own = _platform_cookies(ctx, key)
     p = _vault_path(key, name)
-    p.write_text(json.dumps({"cookies": own, "origins": []}, ensure_ascii=False, indent=2),
-                 encoding="utf-8")
+    write_json(p, {"cookies": own, "origins": []})
     return {"ok": True, "key": key, "name": name, "count": len(own), "path": str(p)}
 
 
@@ -237,7 +254,7 @@ def vault_list(key: str) -> dict:
     if d.exists():
         for f in sorted(d.glob("*.json")):
             try:
-                data = json.loads(f.read_text(encoding="utf-8"))
+                data = read_json(f)
                 n = len(data.get("cookies", []))
             except Exception:
                 n = -1
@@ -252,19 +269,17 @@ def vault_switch(key: str, name: str) -> dict:
     p = _vault_path(key, name)
     if not p.exists():
         raise FileNotFoundError(f"无快照: {key}/{name}")
-    data = json.loads(p.read_text(encoding="utf-8"))
+    data = read_json(p)
     incoming = data.get("cookies", [])
     bs = BrowserSession()
     with bs.session() as ctx:
         # 删当前该平台所有 cookie（按 host 匹配），只动这一家
         current = _platform_cookies(ctx, key)
         if current:
-            ctx.remove_cookies([{"name": c["name"], "domain": c.get("domain", "")}
-                                for c in current])
+            ctx.remove_cookies([{"name": c["name"], "domain": c.get("domain", "")} for c in current])
         if incoming:
             ctx.add_cookies(incoming)
-    return {"ok": True, "key": key, "name": name, "removed": len(current),
-            "loaded": len(incoming), "need_reload": True}
+    return {"ok": True, "key": key, "name": name, "removed": len(current), "loaded": len(incoming), "need_reload": True}
 
 
 def vault_delete(key: str, name: str) -> dict:

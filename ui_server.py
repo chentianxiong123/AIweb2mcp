@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
@@ -67,6 +68,7 @@ from core.config import (
     set_timeout,
 )
 from core.login_gate import login_active
+from core.mcp import mcp as mcp_server
 from core.scheduler import scheduler
 from core.task_gate import TaskGateError
 
@@ -74,13 +76,7 @@ app = FastAPI(title="AIweb2mcp 控制台")
 
 # 单端口双功能：/mcp 给 MCP 下游（跨机可用），其余给管理台
 # 避免多开端口（8787/8788/8789 会撞），MCP 与 UI 共享同一进程/hub/会话
-from contextlib import asynccontextmanager
-
-from core.mcp import mcp as mcp_server
-
-_mcp_app = mcp_server.streamable_http_app(
-    streamable_http_path="/", stateless_http=False
-)
+_mcp_app = mcp_server.streamable_http_app(streamable_http_path="/", stateless_http=False)
 
 
 @asynccontextmanager
@@ -89,6 +85,7 @@ async def _lifespan(app: FastAPI):
     async with _mcp_app.router.lifespan_context(_mcp_app):
         # profile：Chrome 直接跑在唯一目录，登录态也在里头（无种子/副本/软链）
         from core.config import profile_dir
+
         print(f"[profile] 使用 profile: {profile_dir()}（Chrome 直接读写）", flush=True)
         yield
         # 服务关闭无需清理（没有用完即删的副本）
@@ -106,6 +103,7 @@ async def auth_middleware(request: Request, call_next):
     静态资源（/assets/*、/）和 /api/login 放行，否则页面都打不开。
     """
     from core.config import get_mcp_auth, get_password
+
     password = get_password()
     mcp_auth = get_mcp_auth()
     path = request.url.path
@@ -117,8 +115,7 @@ async def auth_middleware(request: Request, call_next):
         auth = request.headers.get("authorization", "")
         supplied = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         if supplied != password:
-            return JSONResponse({"error": "需要访问密码（Authorization: Bearer <password>）"},
-                                status_code=401)
+            return JSONResponse({"error": "需要访问密码（Authorization: Bearer <password>）"}, status_code=401)
     return await call_next(request)
 
 
@@ -126,6 +123,7 @@ async def auth_middleware(request: Request, call_next):
 def api_login(req: dict) -> dict:
     """校验密码；成功返回 ok，前端存 localStorage。"""
     from core.config import get_password
+
     password = get_password()
     if not password or req.get("password") == password:
         return {"ok": True}
@@ -145,11 +143,11 @@ async def log_mcp_session(request: Request, call_next):
         auth = request.headers.get("authorization", "-")
         name = request.headers.get("x-consumer", "-")
         print(
-            f"[mcp] {request.method} {request.url.path} "
-            f"session={sid} token={auth[:24]} name={name}",
+            f"[mcp] {request.method} {request.url.path} session={sid} token={auth[:24]} name={name}",
             flush=True,
         )
     return await call_next(request)
+
 
 # 前端：优先托管 React 构建产物（web/dist），存在则 SPA；否则回退内置 HTML
 WEB_DIST = ROOT / "web" / "dist"
@@ -162,11 +160,9 @@ if _web_assets.exists():
 # ---------------------------------------------------------------------------
 
 
-
 class EnabledReq(BaseModel):
     platform: str
     enabled: bool
-
 
 
 class BrowserReq(BaseModel):
@@ -197,16 +193,14 @@ class SettingsReq(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
     # 托管 React 构建产物（SPA）。产物缺失就**明确报错**，不静默回退内置 HTML
-    #（内置旧管理台是陈旧回退方案，早已删掉）。
+    # （内置旧管理台是陈旧回退方案，早已删掉）。
     idx = WEB_DIST / "index.html"
     if idx.exists():
         return idx.read_text(encoding="utf-8")
-    raise HTTPException(
-        500, f"前端未构建：{idx} 缺失（请先在 web/ 跑 npm run build）")
+    raise HTTPException(500, f"前端未构建：{idx} 缺失（请先在 web/ 跑 npm run build）")
 
 
 # ---------------------------------------------------------------------------
@@ -268,10 +262,21 @@ class OptionsReq(BaseModel):
 def api_save_options(key: str, req: OptionsReq) -> dict:
     """保存某平台支持的选型（叠加开关）配置。"""
     try:
-        return save_platform_options(key, {"options": [
-            {"name": it.name, "type": it.opt_type, "list": it.option_list, "default": it.default,
-             "maintained": it.maintained} for it in req.options
-        ]})
+        return save_platform_options(
+            key,
+            {
+                "options": [
+                    {
+                        "name": it.name,
+                        "type": it.opt_type,
+                        "list": it.option_list,
+                        "default": it.default,
+                        "maintained": it.maintained,
+                    }
+                    for it in req.options
+                ]
+            },
+        )
     except KeyError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -292,8 +297,9 @@ class ModelsReq(BaseModel):
 def api_save_models(key: str, req: ModelsReq) -> dict:
     """保存某平台支持的模式（模型）配置。"""
     try:
-        return save_platform_models(key, {"list": req.models_list, "default": req.default,
-                                          "maintained": req.maintained, "meta": req.meta})
+        return save_platform_models(
+            key, {"list": req.models_list, "default": req.default, "maintained": req.maintained, "meta": req.meta}
+        )
     except KeyError as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -378,9 +384,13 @@ def api_set_settings(req: SettingsReq) -> dict:
     if req.headless is not None:
         set_headless(req.headless)
     if req.host:
-        s = _settings(); s["host"] = req.host; _save_settings(s)
+        s = _settings()
+        s["host"] = req.host
+        _save_settings(s)
     if req.port is not None:
-        s = _settings(); s["port"] = int(req.port); _save_settings(s)
+        s = _settings()
+        s["port"] = int(req.port)
+        _save_settings(s)
     if req.notify is not None:
         set_notify(req.notify)
     if req.notify_flags is not None:
@@ -504,12 +514,13 @@ def api_login_start(key: str, mode: str = "login") -> dict:
     用户须先关服务浏览器（面板上的「关闭浏览器」按钮）。
     """
     from core.hub import BrowserHub
+
     st = BrowserHub.instance().status()
     if st["running"]:
         raise HTTPException(
             status_code=409,
             detail="服务浏览器正在运行，禁止开登录窗口（两者用同一个 profile，会互杀）。"
-                  "请先在面板右上角点「关闭浏览器」。",
+            "请先在面板右上角点「关闭浏览器」。",
         )
     if login_active():
         raise HTTPException(status_code=409, detail="登录窗口已开着。")
@@ -527,6 +538,7 @@ async def api_login_check(key: str) -> dict:
     """
     from core.hub import BrowserHub
     from core.task_gate import TaskGateError, gate
+
     try:
         gate.acquire_inspect()
     except TaskGateError as e:
@@ -536,8 +548,7 @@ async def api_login_check(key: str) -> dict:
     except TaskGateError as e:
         raise HTTPException(status_code=409, detail=str(e))
     except Exception as e:
-        return {"key": key, "logged_in": False,
-                "name": get_provider(key).name, "error": str(e)[:120]}
+        return {"key": key, "logged_in": False, "name": get_provider(key).name, "error": str(e)[:120]}
     finally:
         gate.release_inspect()
     # 持久化登录态
@@ -555,14 +566,14 @@ async def api_check_all() -> dict:
     """
     from core.hub import BrowserHub
     from core.task_gate import TaskGateError, gate
+
     hub = BrowserHub.instance()
     results = []
     for key, p in load_providers().items():
         try:
             gate.acquire_inspect()
         except TaskGateError as e:
-            results.append({"key": key, "name": p.name, "url": p.url,
-                            "logged_in": False, "error": str(e)[:120]})
+            results.append({"key": key, "name": p.name, "url": p.url, "logged_in": False, "error": str(e)[:120]})
             continue
         try:
             r = await hub.check_login(key)
@@ -570,11 +581,9 @@ async def api_check_all() -> dict:
             s = ask._state()
             s["login"][key] = logged
             ask._save(s)
-            results.append({"key": key, "name": p.name, "url": p.url,
-                            "logged_in": logged})
+            results.append({"key": key, "name": p.name, "url": p.url, "logged_in": logged})
         except Exception as e:
-            results.append({"key": key, "name": p.name, "url": p.url,
-                            "logged_in": False, "error": str(e)[:120]})
+            results.append({"key": key, "name": p.name, "url": p.url, "logged_in": False, "error": str(e)[:120]})
         finally:
             gate.release_inspect()
     return {
@@ -672,32 +681,75 @@ class TaskClearReq(BaseModel):
 
 
 @app.get("/api/tasks")
-def api_tasks(page: int = 1, page_size: int = 50, status: str = "", platform: str = "",
-              q: str = "", since: float = 0, until: float = 0,
-              client_name: str = "", consumer: str = "", model: str = "",
-              min_duration_ms: int = 0, sort: str = "ts", order: str = "desc") -> dict:
+def api_tasks(
+    page: int = 1,
+    page_size: int = 50,
+    status: str = "",
+    platform: str = "",
+    q: str = "",
+    since: float = 0,
+    until: float = 0,
+    client_name: str = "",
+    consumer: str = "",
+    model: str = "",
+    min_duration_ms: int = 0,
+    sort: str = "ts",
+    order: str = "desc",
+) -> dict:
     """任务记录分页查询（管理面板）：筛选/搜索/排序/分页都在服务端。"""
-    return tasks.query_tasks(page, page_size, status=status, platform=platform,
-                              q=q, since=since, until=until, client_name=client_name,
-                              consumer=consumer, model=model,
-                              min_duration_ms=min_duration_ms, sort=sort, order=order)
+    return tasks.query_tasks(
+        page,
+        page_size,
+        status=status,
+        platform=platform,
+        q=q,
+        since=since,
+        until=until,
+        client_name=client_name,
+        consumer=consumer,
+        model=model,
+        min_duration_ms=min_duration_ms,
+        sort=sort,
+        order=order,
+    )
 
 
 @app.get("/api/tasks/export")
-def api_tasks_export(status: str = "", platform: str = "", q: str = "",
-                     since: float = 0, until: float = 0, client_name: str = "",
-                     consumer: str = "", model: str = "", min_duration_ms: int = 0) -> list[dict]:
+def api_tasks_export(
+    status: str = "",
+    platform: str = "",
+    q: str = "",
+    since: float = 0,
+    until: float = 0,
+    client_name: str = "",
+    consumer: str = "",
+    model: str = "",
+    min_duration_ms: int = 0,
+) -> list[dict]:
     """按当前筛选导出全部命中记录（JSON）。"""
-    return tasks.export_tasks(status=status, platform=platform, q=q, since=since,
-                              until=until, client_name=client_name, consumer=consumer,
-                              model=model, min_duration_ms=min_duration_ms)
+    return tasks.export_tasks(
+        status=status,
+        platform=platform,
+        q=q,
+        since=since,
+        until=until,
+        client_name=client_name,
+        consumer=consumer,
+        model=model,
+        min_duration_ms=min_duration_ms,
+    )
 
 
 def _task_filters(req: TaskClearReq) -> dict:
     return {
-        "status": req.status, "platform": req.platform, "q": req.q,
-        "since": req.since, "until": req.until, "client_name": req.client_name,
-        "consumer": req.consumer, "model": req.model,
+        "status": req.status,
+        "platform": req.platform,
+        "q": req.q,
+        "since": req.since,
+        "until": req.until,
+        "client_name": req.client_name,
+        "consumer": req.consumer,
+        "model": req.model,
         "min_duration_ms": req.min_duration_ms,
     }
 
@@ -715,8 +767,7 @@ def api_tasks_clear_preview(req: TaskClearReq) -> dict:
 def api_tasks_clear(req: TaskClearReq) -> dict:
     """执行清理（all 模式需 confirm='CLEAR'；filtered 按当前筛选命中删除）。"""
     try:
-        return tasks.clear_tasks(mode=req.mode, before=req.before, confirm=req.confirm,
-                                 **_task_filters(req))
+        return tasks.clear_tasks(mode=req.mode, before=req.before, confirm=req.confirm, **_task_filters(req))
     except ValueError as e:
         raise HTTPException(400, str(e))
 
@@ -728,7 +779,7 @@ def api_tasks_clear(req: TaskClearReq) -> dict:
 
 class ArchiveStartReq(BaseModel):
     platform: str = ""
-    limit: int = 0           # 0 = 不限
+    limit: int = 0  # 0 = 不限
 
 
 @app.exception_handler(TaskGateError)
@@ -741,6 +792,7 @@ async def _gate_error_handler(request: Request, exc: TaskGateError) -> JSONRespo
 async def api_browser_stop() -> dict:
     """关闭服务浏览器（用户要开登录窗口前先关它）。懒启动：下次用时自动再起。"""
     from core.hub import BrowserHub
+
     await BrowserHub.instance().close()
     return {"ok": True, "running": BrowserHub.instance().status()["running"]}
 
@@ -749,6 +801,7 @@ async def api_browser_stop() -> dict:
 def api_browser_status() -> dict:
     """工作浏览器状态：是否在跑、模式、各平台页面 URL。"""
     from core.hub import BrowserHub
+
     return BrowserHub.instance().status()
 
 
@@ -759,6 +812,7 @@ def api_gate_status() -> dict:
     同一时间只允许一类任务（问答 / 归档 / 登录检测）——禁止两个一起用。
     """
     from core.task_gate import gate
+
     return gate.status()
 
 
@@ -788,6 +842,7 @@ async def api_archive_start(req: ArchiveStartReq) -> dict:
     闸门：归档与问答/登录检测互斥——有别的任务在跑就直接报错，不排队。
     """
     from core.task_gate import TaskGateError
+
     try:
         return archive.archive_start(req.platform, req.limit)
     except TaskGateError as e:
@@ -855,6 +910,7 @@ def main() -> None:
     import uvicorn
 
     from core.config import get_host, get_port
+
     parser = argparse.ArgumentParser(description="AIweb2mcp 控制台")
     parser.add_argument("--host", default=None, help="监听地址（默认读 settings.host）")
     parser.add_argument("--port", type=int, default=None, help="监听端口（默认读 settings.port）")

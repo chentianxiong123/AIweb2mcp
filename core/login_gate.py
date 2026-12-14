@@ -8,12 +8,11 @@
 from __future__ import annotations
 
 import atexit
-import json
 import os
 import time
 from pathlib import Path
 
-from core.config import DATA_DIR
+from core.store import DATA_DIR, read_json, write_json
 
 MARKER: Path = DATA_DIR / "login_marker.json"
 
@@ -40,7 +39,7 @@ def login_active() -> bool:
     崩溃残留的旧标记（进程已死）视为无效，自动清理。
     """
     try:
-        raw = json.loads(MARKER.read_text(encoding="utf-8"))
+        raw = read_json(MARKER)
         pid = int(raw.get("pid") or 0)
     except Exception:
         return False
@@ -60,11 +59,7 @@ class LoginMarker:
         self._raised = False
 
     def set(self) -> None:
-        MARKER.parent.mkdir(parents=True, exist_ok=True)
-        MARKER.write_text(
-            json.dumps({"pid": os.getpid(), "ts": time.time()}, ensure_ascii=False),
-            encoding="utf-8",
-        )
+        write_json(MARKER, {"pid": os.getpid(), "ts": time.time()}, indent=None)
         self._raised = True
         atexit.register(self.clear)
 

@@ -60,9 +60,13 @@ class TaskGate:
             busy = "chat"
         else:
             busy = "idle"
-        return {"busy": busy, "chat_active": self._chat_active,
-                "archive_job": self._archive_job, "inspect_active": self._inspect_count > 0,
-                "login_active": self.login_active}
+        return {
+            "busy": busy,
+            "chat_active": self._chat_active,
+            "archive_job": self._archive_job,
+            "inspect_active": self._inspect_count > 0,
+            "login_active": self.login_active,
+        }
 
     def _reject(self, want: str, *, allow_same: bool = False) -> None:
         """若有其它类别在跑则拒。allow_same=True 时同类（如 chat）不算冲突。"""
@@ -71,14 +75,12 @@ class TaskGate:
         st = self.status()
         if st["busy"] == "archive":
             raise TaskGateError(
-                f"归档任务进行中（job={self._archive_job}），{want}暂不可用。"
-                f"请等归档结束，或先停止归档。")
+                f"归档任务进行中（job={self._archive_job}），{want}暂不可用。请等归档结束，或先停止归档。"
+            )
         if st["busy"] == "inspect" and not (allow_same and want == "登录检测/Cookie 操作"):
             raise TaskGateError(f"登录检测/Cookie 操作进行中，{want}暂不可用。")
         if st["busy"] == "chat" and not (allow_same and want == "问答"):
-            raise TaskGateError(
-                f"当前有 {self._chat_active} 个问答进行中，{want}暂不可用。"
-                f"请等问答结束后再试。")
+            raise TaskGateError(f"当前有 {self._chat_active} 个问答进行中，{want}暂不可用。请等问答结束后再试。")
 
     # -- chat ------------------------------------------------------------
 

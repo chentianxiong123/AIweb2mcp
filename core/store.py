@@ -20,13 +20,9 @@ from typing import TypeVar
 ROOT: Path = Path(__file__).resolve().parent.parent
 # 数据目录可用环境变量覆盖（测试用隔离目录，不碰真实数据）
 DATA_DIR: Path = Path(os.environ.get("AIWEB2MCP_DATA_DIR", ROOT / "data"))
-PROFILES_DIR: Path = Path(
-    os.environ.get("AIWEB2MCP_PROFILES_DIR", DATA_DIR / "profiles")
-)
+PROFILES_DIR: Path = Path(os.environ.get("AIWEB2MCP_PROFILES_DIR", DATA_DIR / "profiles"))
 LOGS_DIR: Path = DATA_DIR / "logs"
-PLATFORM_DATA: Path = Path(
-    os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "platforms_data.json")
-)
+PLATFORM_DATA: Path = Path(os.environ.get("AIWEB2MCP_PLATFORM_DATA", ROOT / "platforms_data.json"))
 
 for _d in (DATA_DIR, PROFILES_DIR, LOGS_DIR):
     _d.mkdir(parents=True, exist_ok=True)
@@ -44,7 +40,7 @@ def write_json(path: Path, obj: object, *, indent: int | None = 2) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(obj, ensure_ascii=False, indent=indent)
-    tmp_obj = NamedTemporaryFile(
+    tmp_obj = NamedTemporaryFile(  # noqa: SIM115 - delete=False 自行管理清理，下方 with 已闭合
         mode="w+", encoding="utf-8", dir=str(p.parent), delete=False, suffix=".tmp"
     )
     tmp = tmp_obj.name

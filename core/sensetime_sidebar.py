@@ -109,7 +109,8 @@ async def delete_one(page: Any, kw: str) -> str:
     删除图标容器默认隐藏（hover 才显形），DOM 坐标点不到，故走 JS
     dispatchEvent（与历史已实测一致；ant-modal 会拦截真实点击坐标）。
     """
-    r = await page.evaluate("""(kw) => {
+    r = await page.evaluate(
+        """(kw) => {
       const items = [...document.querySelectorAll('[class*="chat-history-item"]')]
         .filter(e => e.offsetParent);
       const titleOf = e => {
@@ -123,7 +124,9 @@ async def delete_one(page: Any, kw: str) -> str:
       if (svgs.length < 3) return 'no-del-icon';
       svgs[2].dispatchEvent(new MouseEvent('click', { bubbles: true }));
       return 'clicked';
-    }""", kw)
+    }""",
+        kw,
+    )
     if r != "clicked":
         return r
     await page.wait_for_timeout(1200)
@@ -155,5 +158,5 @@ async def delete_one(page: Any, kw: str) -> str:
 async def count_visible(page: Any) -> int:
     """当前侧边栏可见会话条目数（含虚拟滚动重复渲染，不去重）。"""
     return await page.evaluate(
-        "() => [...document.querySelectorAll('[class*=\"chat-history-item\"]')]"
-        ".filter(e => e.offsetParent).length")
+        "() => [...document.querySelectorAll('[class*=\"chat-history-item\"]')].filter(e => e.offsetParent).length"
+    )

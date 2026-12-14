@@ -11,10 +11,11 @@
   - data/usage.json             用量记账（含平台+会话统计）
   - data/sessions.json          活跃会话池（如果有）
 """
+
 import json
 import sys
 
-sys.path.insert(0, '/mnt/shared/my-project/AIweb2mcp')
+sys.path.insert(0, "/mnt/shared/my-project/AIweb2mcp")
 import core.archive as archive_mod
 from core.config import DATA_DIR
 
@@ -24,10 +25,7 @@ USAGE_FILE = archive_mod.USAGE_FILE
 targets = sys.argv[1] if len(sys.argv) > 1 else "all"
 platforms = []
 if targets == "all":
-    if ARCHIVE_DIR.exists():
-        platforms = [d.name for d in ARCHIVE_DIR.iterdir() if d.is_dir()]
-    else:
-        platforms = []
+    platforms = [d.name for d in ARCHIVE_DIR.iterdir() if d.is_dir()] if ARCHIVE_DIR.exists() else []
 else:
     platforms = [targets]
 

@@ -53,3 +53,14 @@
   mypy 统一层零错、import-linter 全 KEPT）才许提交
 - 重构不改行为：接口签名（`get_*/set_*`、MCP 工具面）保持兼容
 - 禁止在 `tools/` 或 `/tmp` 另起实现：一切走 core 统一层
+
+## ruff 清零记录（2026-12-15 本轮）
+
+- 全仓 ruff check 清零（180 → 0）：自动修 104 处（import 排序/未用导入）+
+  手工修真问题（见各 commit）。format 全仓格式化完成。
+- 存储读写全量收敛 core.store：sessions/tasks/archive/cookies/login_gate/
+  hub/ask 全部改走 read_json/write_json/append_jsonl；运行态
+  login/enabled 统一 core.state_store 唯一入口（原 hub+ask 双份 _state）。
+- 保留项（格式器不改、行为不变）：JS 字符串内的选择器表达式按项目既有
+  字符串写法保留；长行已拆，无 noqa 豁免新增（login/store 两处 SIM115
+  是子进程长驻句柄/自管理临时文件的明确例外，已在行内注明原因）。

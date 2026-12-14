@@ -33,6 +33,7 @@ from core.config import DATA_DIR, Provider, get_provider
 from core.sensetime_sidebar import HIST_CONTENT as _SIDEBAR_CONTENT
 from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
+from core.store import append_jsonl, read_json, write_json
 from core.task_gate import TaskGateError, gate
 
 ARCHIVE_DIR = DATA_DIR / "archive"
@@ -50,10 +51,10 @@ SCHEMA_VERSION = 1
 # 用户要求：**宁愿慢也不要快**，尽量不要被限流 → 默认档比参考项目更保守。
 
 
-
 # ---------------------------------------------------------------------------
 # 平台适配器
 # ---------------------------------------------------------------------------
+
 
 class BaseAdapter:
     """平台归档适配器基类。
@@ -87,7 +88,6 @@ class BaseAdapter:
         if chat_url is not None:
             self.chat_url = chat_url
 
-
     async def list_sessions(self, page) -> list[dict]:
         raise NotImplementedError
 
@@ -114,8 +114,10 @@ class MetasoAdapter(BaseAdapter):
     supported = True
     chat_url = "https://metaso.cn/chat/{id}"
 
-    HISTORY = ("/api/search-history?pageIndex={page}&pageSize={size}"
-               "&extraTypes=1&extraTypes=4&extraTypes=5&extraTypes=6&extraTypes=7")
+    HISTORY = (
+        "/api/search-history?pageIndex={page}&pageSize={size}"
+        "&extraTypes=1&extraTypes=4&extraTypes=5&extraTypes=6&extraTypes=7"
+    )
 
     async def _fetch(self, page, path: str) -> Any:
         """页面内 fetch（同源、带 cookie、同一网络栈）。
@@ -148,13 +150,15 @@ class MetasoAdapter(BaseAdapter):
             data = await self._fetch(page, self.HISTORY.format(page=page_index, size=page_size))
             items = (data or {}).get("content") or []
             for it in items:
-                out.append({
-                    "id": str(it.get("id")),
-                    "title": it.get("question") or it.get("description") or "",
-                    "created_at": it.get("createTime"),
-                    "mode": it.get("mode") or "",
-                    "preview": it.get("description") or "",
-                })
+                out.append(
+                    {
+                        "id": str(it.get("id")),
+                        "title": it.get("question") or it.get("description") or "",
+                        "created_at": it.get("createTime"),
+                        "mode": it.get("mode") or "",
+                        "preview": it.get("description") or "",
+                    }
+                )
             pageable = (data or {}).get("pageable") or {}
             total_pages = int(pageable.get("totalPages") or 1)
             page_index += 1
@@ -201,43 +205,47 @@ class MetasoAdapter(BaseAdapter):
 
     # -- 内部：消息树 → 统一消息列表 ------------------------------------
 
-    def _build_messages(self, branch: dict, answer: str,
-                        references: list, src_by_ref: dict) -> list[dict]:
+    def _build_messages(self, branch: dict, answer: str, references: list, src_by_ref: dict) -> list[dict]:
         msgs: list[dict] = []
         path_msgs = (branch or {}).get("activePathMessages") or []
         for m in path_msgs:
             role = (m.get("role") or "").upper()
             content = m.get("content") or {}
             if role == "USER":
-                msgs.append({"role": "user", "content": content.get("text") or "",
-                             "sources": [], "ts": m.get("createTime")})
+                msgs.append(
+                    {"role": "user", "content": content.get("text") or "", "sources": [], "ts": m.get("createTime")}
+                )
                 continue
             # ASSISTANT：thinking 流 + 最终答案
             thinking: list[dict] = []
             final_text = ""  # 本条回答的正文 = 自己 stages 里最后一个 type:text
-            for stage in (content.get("stages") or []):
-                for t in (stage.get("texts") or []):
+            for stage in content.get("stages") or []:
+                for t in stage.get("texts") or []:
                     txt = t.get("text") or ""
                     if not txt.strip():
                         continue
-                    thinking.append({
-                        "type": t.get("type"),
-                        "text": txt,
-                        "duration_ms": t.get("durationMillis"),
-                        "origin_refs": t.get("originReferNums") or [],
-                    })
+                    thinking.append(
+                        {
+                            "type": t.get("type"),
+                            "text": txt,
+                            "duration_ms": t.get("durationMillis"),
+                            "origin_refs": t.get("originReferNums") or [],
+                        }
+                    )
                     if t.get("type") == "text":
                         final_text = txt  # 保留最后一个 text 段作为正文
             # content 优先用本条 stages 的回答正文；顶层 answer 仅作 fallback
             # （顶层 answer 是 session API 的 result.answer，只有带来源的搜索
             #   回答才有值；普通对话为空。逐条取自己的 text 才对得上多轮。）
-            msgs.append({
-                "role": "assistant",
-                "content": final_text or answer,
-                "thinking": thinking,
-                "sources": [self._source(r) for r in references],
-                "ts": m.get("createTime"),
-            })
+            msgs.append(
+                {
+                    "role": "assistant",
+                    "content": final_text or answer,
+                    "thinking": thinking,
+                    "sources": [self._source(r) for r in references],
+                    "ts": m.get("createTime"),
+                }
+            )
         return msgs
 
     @staticmethod
@@ -252,8 +260,6 @@ class MetasoAdapter(BaseAdapter):
             "author": r.get("author") or "",
             "article_type": r.get("article_type") or "",
         }
-
-
 
 
 class SenseTimeAdapter(BaseAdapter):
@@ -276,13 +282,14 @@ class SenseTimeAdapter(BaseAdapter):
     _HIST_ITEM = _SIDEBAR_ITEM
     _HIST_CONTENT = _SIDEBAR_CONTENT
     _MD = '[class*="MarkdownText"]'
-    _THINK = '[class*="Thinking_body" i]'   # 深度思考正文容器（实测 2026-12-10）
+    _THINK = '[class*="Thinking_body" i]'  # 深度思考正文容器（实测 2026-12-10）
     _SID_RE = re.compile(r"session_id=([0-9a-f-]{20,})")
 
     def __init__(self, platform: str | None = None, chat_url: str | None = None):
         super().__init__(platform, chat_url)
         self._seen: set[str] = set()
         from core.config import get_provider
+
         self._prov = get_provider(self.platform or "sensetime")
 
     @property
@@ -316,7 +323,7 @@ class SenseTimeAdapter(BaseAdapter):
             # 事件驱动：等 Stop 消失（生成中 → 生成完），替代固定 sleep
             stop_sel = '[class*="Stop_container"], [class*="Stop_mask"], [class*="Stop_right"]'
             try:
-                await page.wait_for_selector(stop_sel, state='hidden', timeout=30000)
+                await page.wait_for_selector(stop_sel, state="hidden", timeout=30000)
             except Exception:
                 pass  # Stop 没出现过（会话不在生成）→ 直接读
             # 关键：Stop 隐藏**不代表消息区已渲染**（会话切换是异步的）。
@@ -360,7 +367,9 @@ class SenseTimeAdapter(BaseAdapter):
             "(sel) => { const out = [];"
             " document.querySelectorAll(sel).forEach(function(e) {"
             "  if (e.offsetParent) { const t = (e.innerText||'').trim(); if (t) out.push(t.slice(0, 4000)); }"
-            " }); return out; }", sel)
+            " }); return out; }",
+            sel,
+        )
         return raw
 
     async def _read_messages(self, page) -> list[dict]:
@@ -430,7 +439,9 @@ class SenseTimeAdapter(BaseAdapter):
             }
           });
           return out;
-        }""", ref_sel)
+        }""",
+            ref_sel,
+        )
         msgs: list[dict] = []
         # 来源配对：user 消息收集时已同轮次抓到它自己的搜索面板文本（bar）+ 嗅探到的
         # URL 列表（wurls，按 DOM 顺序）。没展开/没搜索 → 空。再兜底读页面上已展开的容器。
@@ -439,17 +450,19 @@ class SenseTimeAdapter(BaseAdapter):
             role, text = m.get("role"), m.get("text") or ""
             if role == "assistant":
                 thinking = [{"type": "deep", "text": m.get("think")}] if m.get("think") else []
-                msgs.append({"role": "assistant", "content": text,
-                             "thinking": thinking, "sources": [], "ts": None})
+                msgs.append({"role": "assistant", "content": text, "thinking": thinking, "sources": [], "ts": None})
             elif text:
-                msgs.append({"role": "user", "content": text,
-                             "sources": self._parse_sources(
-                                 m.get("bar") or "", expanded_blocks, m.get("wurls") or []),
-                             "ts": None})
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": text,
+                        "sources": self._parse_sources(m.get("bar") or "", expanded_blocks, m.get("wurls") or []),
+                        "ts": None,
+                    }
+                )
         return msgs
 
-    def _parse_sources(self, bar_text: str, expanded_blocks: list[str],
-                       urls: list[str] | None = None) -> list[dict]:
+    def _parse_sources(self, bar_text: str, expanded_blocks: list[str], urls: list[str] | None = None) -> list[dict]:
         """把「找到了 N 篇资料…\n标题\n来源\n角标」拆成来源列表。
 
         bar_text = 该 user 消息同轮次抓到的已展开搜索面板全文（chatContentWebSearch）；
@@ -460,7 +473,7 @@ class SenseTimeAdapter(BaseAdapter):
         text = bar_text or (expanded_blocks[-1] if expanded_blocks else "")
         if not text:
             return []
-        lines = [l for l in text.split("\n") if l.strip()]
+        lines = [ln for ln in text.split("\n") if ln.strip()]
         urls = urls or []
         sources: list[dict] = []
         i = 0
@@ -478,8 +491,7 @@ class SenseTimeAdapter(BaseAdapter):
             else:
                 i += 1
             url = urls[len(sources)] if len(sources) < len(urls) else ""
-            sources.append({"title": title[:300], "source": src[:200],
-                            "url": url, "snippet": "", "date": ""})
+            sources.append({"title": title[:300], "source": src[:200], "url": url, "snippet": "", "date": ""})
         return sources
 
     async def list_sessions(self, page) -> list[dict]:
@@ -498,15 +510,16 @@ class SenseTimeAdapter(BaseAdapter):
                 out.push(t ? t.innerText.trim() : '');
               });
               return out;
-            }""", [self._HIST_ITEM, self._HIST_CONTENT])
+            }""",
+                [self._HIST_ITEM, self._HIST_CONTENT],
+            )
             new_found = 0
             for t in titles:
                 if not t or t in seen:
                     continue
                 seen.add(t)
                 new_found += 1
-                sessions.append({"id": self._hash_sid(t), "title": t,
-                                 "created_at": None, "mode": ""})
+                sessions.append({"id": self._hash_sid(t), "title": t, "created_at": None, "mode": ""})
             scrolled = await page.evaluate(r"""() => {
               let deepest = null, maxTop = -1;
               for (const el of document.querySelectorAll('*')) {
@@ -542,8 +555,11 @@ class SenseTimeAdapter(BaseAdapter):
             return
         n = await page.evaluate(
             "(sel) => { const els = [...document.querySelectorAll(sel)].filter(function(e) { return e.offsetParent; });"
-            " const bars = els.filter(function(e) { return !e.parentElement.querySelector('[class*=\"chatContentWebSearch\" i]'); });"
-            " bars.slice(0, 20).forEach(function(e) { e.click(); }); return bars.length; }", sel)
+            " const bars = els.filter(function(e) { return !e.parentElement"
+            "   .querySelector('[class*=\"chatContentWebSearch\" i]'); });"
+            " bars.slice(0, 20).forEach(function(e) { e.click(); }); return bars.length; }",
+            sel,
+        )
         if n:
             await page.wait_for_timeout(2500)
 
@@ -558,7 +574,9 @@ class SenseTimeAdapter(BaseAdapter):
             out.push(t ? t.innerText.trim() : '');
           });
           return out;
-        }""", [self._HIST_ITEM, self._HIST_CONTENT])
+        }""",
+            [self._HIST_ITEM, self._HIST_CONTENT],
+        )
         idx = next((i for i, t in enumerate(titles) if self._hash_sid(t) == sid), None)
         if idx is None:
             raise RuntimeError(f"商汤会话 {sid[:12]} 未在侧边栏找到")
@@ -570,21 +588,31 @@ class SenseTimeAdapter(BaseAdapter):
         if not msgs:
             raise RuntimeError(f"商汤会话 {sid[:12]} 无消息（DOM）")
         return {
-            "schema_version": SCHEMA_VERSION, "platform": self.platform,
-            "session_id": sid, "title": titles[idx], "url": self.chat_url,
-            "created_at": None, "updated_at": None, "mode": "", "model": "",
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": titles[idx],
+            "url": self.chat_url,
+            "created_at": None,
+            "updated_at": None,
+            "mode": "",
+            "model": "",
             "messages": msgs,
-            "extraction": {"source": "dom", "strategy": "sidebar_click_intercept",
-                           "complete": len(msgs) > 0, "message_count": len(msgs),
-                           "source_count": sum(len(m.get("sources") or []) for m in msgs if m.get("role") == "user")},
+            "extraction": {
+                "source": "dom",
+                "strategy": "sidebar_click_intercept",
+                "complete": len(msgs) > 0,
+                "message_count": len(msgs),
+                "source_count": sum(len(m.get("sources") or []) for m in msgs if m.get("role") == "user"),
+            },
             "capture_errors": [],
         }
 
     @staticmethod
     def _hash_sid(title: str) -> str:
         import hashlib
-        return hashlib.sha1(title.encode("utf-8")).hexdigest()[:16]
 
+        return hashlib.sha1(title.encode("utf-8")).hexdigest()[:16]
 
 
 _ADAPTERS: dict[str, BaseAdapter] = {
@@ -593,6 +621,7 @@ _ADAPTERS: dict[str, BaseAdapter] = {
 }
 
 # 商汤 DOM 版适配器（API 加密，改走 DOM 路线）
+
 
 def get_adapter(platform: str) -> BaseAdapter:
     """取适配器；未探测的平台明确报错（不静默跳过）。
@@ -624,6 +653,7 @@ def supported_platforms() -> list[str]:
 # 存储
 # ---------------------------------------------------------------------------
 
+
 def platform_dir(platform: str) -> Path:
     d = ARCHIVE_DIR / platform
     d.mkdir(parents=True, exist_ok=True)
@@ -639,22 +669,21 @@ def _load_state(platform: str) -> dict:
     if not f.exists():
         return {"archived": {}, "failures": {}, "updated_at": 0}
     try:
-        return json.loads(f.read_text(encoding="utf-8"))
+        return read_json(f)
     except (OSError, json.JSONDecodeError):
         return {"archived": {}, "failures": {}, "updated_at": 0}
 
 
 def _save_state(platform: str, st: dict) -> None:
     st["updated_at"] = time.time()
-    _state_file(platform).write_text(
-        json.dumps(st, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(_state_file(platform), st)
 
 
 # ---- 用量统计（从运行时迁到归档：运行时零记账，归档落盘时算）----
 USAGE_FILE = DATA_DIR / "usage.json"
 _USAGE_LOCK = threading.Lock()
-_CN_CHARS_PER_TOKEN = 1.0    # 汉字：1 字 = 1 token（官方 0.6 → 高估 67%）
-_EN_CHARS_PER_TOKEN = 2.0    # 英文/标点/数字/空格：2 字 = 1 token（高估 67%+）
+_CN_CHARS_PER_TOKEN = 1.0  # 汉字：1 字 = 1 token（官方 0.6 → 高估 67%）
+_EN_CHARS_PER_TOKEN = 2.0  # 英文/标点/数字/空格：2 字 = 1 token（高估 67%+）
 
 
 def estimate_tokens(text: str) -> int:
@@ -671,8 +700,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def _empty_usage() -> dict:
-    return {"message_count": 0, "tokens_in": 0, "tokens_out": 0,
-            "by_platform": {}}
+    return {"message_count": 0, "tokens_in": 0, "tokens_out": 0, "by_platform": {}}
 
 
 def record_usage(platform: str, record: dict) -> None:
@@ -702,7 +730,7 @@ def record_usage(platform: str, record: dict) -> None:
             USAGE_FILE.parent.mkdir(parents=True, exist_ok=True)
             u = _empty_usage()
             if USAGE_FILE.exists():
-                u = {**u, **json.loads(USAGE_FILE.read_text(encoding="utf-8"))}
+                u = {**u, **read_json(USAGE_FILE)}
             u["message_count"] += msgs
             u["tokens_in"] += tokens_in
             u["tokens_out"] += tokens_out
@@ -711,7 +739,7 @@ def record_usage(platform: str, record: dict) -> None:
             per["tokens_in"] += tokens_in
             per["tokens_out"] += tokens_out
             u["by_platform"][platform] = per
-            USAGE_FILE.write_text(json.dumps(u, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_json(USAGE_FILE, u)
     except Exception as e:
         _log_error(platform, f"用量统计失败: {e}")
 
@@ -731,13 +759,11 @@ def append_record(platform: str, record: dict) -> Path:
     f = platform_dir(platform) / f"{day}_{sid}.json"
     try:
         with _WRITE_LOCK:
-            f.parent.mkdir(parents=True, exist_ok=True)
-            f.write_text(json.dumps(record, ensure_ascii=False, indent=2),
-                         encoding="utf-8")
+            write_json(f, record)
     except OSError as e:
         _log_error(platform, f"写入归档失败 {f}: {e}")
         raise
-    record_usage(platform, record)   # 归档时统计用量（运行时不记账）
+    record_usage(platform, record)  # 归档时统计用量（运行时不记账）
     return f
 
 
@@ -749,19 +775,22 @@ def _log_error(platform: str, message: str) -> None:
     rec = {"ts": time.time(), "platform": platform, "error": message}
     try:
         with _WRITE_LOCK:
-            with open(ERRORS_FILE, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            append_jsonl(ERRORS_FILE, rec)
     except OSError:
         pass
     print(f"[archive] {platform}: {message}", flush=True)
 
 
-def read_records(platform: str | None = None, limit: int = 200,
-                 query: str = "") -> list[dict]:
+def read_records(platform: str | None = None, limit: int = 200, query: str = "") -> list[dict]:
     """读归档记录（最新在前）。"""
     out: list[dict] = []
-    dirs = [platform_dir(platform)] if platform else \
-           [d for d in ARCHIVE_DIR.iterdir() if d.is_dir()] if ARCHIVE_DIR.exists() else []
+    dirs = (
+        [platform_dir(platform)]
+        if platform
+        else [d for d in ARCHIVE_DIR.iterdir() if d.is_dir()]
+        if ARCHIVE_DIR.exists()
+        else []
+    )
     files = []
     for d in dirs:
         files.extend(d.glob("*.json"))
@@ -771,7 +800,7 @@ def read_records(platform: str | None = None, limit: int = 200,
         if f.name in ("state.json", "errors.jsonl"):
             continue
         try:
-            rec = json.loads(f.read_text(encoding="utf-8"))
+            rec = read_json(f)
         except (json.JSONDecodeError, OSError):
             continue
         # 会话记录必须带 schema_version + session_id（state.json 没有）
@@ -789,13 +818,14 @@ def read_records(platform: str | None = None, limit: int = 200,
 # 归档任务
 # ---------------------------------------------------------------------------
 
+
 @dataclass
 class ArchiveJob:
     job_id: str
     platform: str
     limit: int
-    status: str = "running"          # running / done / failed
-    stage: str = ""                 # 当前阶段（定位卡点）
+    status: str = "running"  # running / done / failed
+    stage: str = ""  # 当前阶段（定位卡点）
     total: int = 0
     done: int = 0
     skipped: int = 0
@@ -813,7 +843,7 @@ class ArchiveJob:
 
 _JOBS: dict[str, ArchiveJob] = {}
 _JOB_LOCK = threading.Lock()
-_TASKS: set = set()          # 持有 task 引用，否则会被 GC（导致任务静默消失）
+_TASKS: set = set()  # 持有 task 引用，否则会被 GC（导致任务静默消失）
 
 
 def archive_start(platform: str, limit: int = 0) -> dict:
@@ -823,15 +853,15 @@ def archive_start(platform: str, limit: int = 0) -> dict:
     不排队、不静默等待。
     **浏览器还在跑 → 拒绝**：归档与浏览器服务互斥，profile 不能共用。
     """
-    get_adapter(platform)         # 未适配的平台在这里明确报错
+    get_adapter(platform)  # 未适配的平台在这里明确报错
     # 检测浏览器是否还在跑（profile 冲突）
     from core.hub import BrowserHub
+
     hub = BrowserHub.instance()
     if hub._alive():
-        raise TaskGateError(
-            "浏览器服务还在跑，请先停服务（释放 profile）再归档。"
-        )
+        raise TaskGateError("浏览器服务还在跑，请先停服务（释放 profile）再归档。")
     import uuid
+
     job_id = uuid.uuid4().hex[:12]
     gate.acquire_archive(job_id)  # 与问答/登录检测互斥
     try:
@@ -854,7 +884,8 @@ async def _run_job(job: ArchiveJob) -> None:
     from playwright.async_api import async_playwright
 
     from core.config import get_headless, get_provider, profile_dir
-    provider = get_provider(job.platform)
+
+    get_provider(job.platform)
     pdir = str(profile_dir())
     pw = await async_playwright().start()
     ctx = await pw.chromium.launch_persistent_context(
@@ -898,14 +929,15 @@ async def _run_job_locked(job: ArchiveJob, page) -> None:
             try:
                 append_record(job.platform, rec)
                 state.setdefault("archived", {})[sid] = {
-                    "archived_at": time.time(), "title": (rec.get("title") or "")[:80]}
+                    "archived_at": time.time(),
+                    "title": (rec.get("title") or "")[:80],
+                }
                 state.get("failures", {}).pop(sid, None)
                 _save_state(job.platform, state)
                 job.done += 1
             except Exception as e:
                 job.failed += 1
-                state.setdefault("failures", {})[sid] = {
-                    "error": f"{type(e).__name__}: {e}", "ts": time.time()}
+                state.setdefault("failures", {})[sid] = {"error": f"{type(e).__name__}: {e}", "ts": time.time()}
                 _save_state(job.platform, state)
                 _log_error(job.platform, f"会话 {sid} 归档失败: {e}")
 
@@ -918,7 +950,6 @@ async def _run_job_locked(job: ArchiveJob, page) -> None:
         _log_error(job.platform, f"归档任务失败: {e}")
     finally:
         job.finished_at = time.time()
-
 
 
 def archive_status(job_id: str = "") -> dict:

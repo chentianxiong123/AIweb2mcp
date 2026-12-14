@@ -27,5 +27,8 @@ IS_MACOS = PLATFORM == "darwin"
 IS_LINUX = PLATFORM.startswith("linux")
 
 __all__ = [
-    "PLATFORM", "IS_WINDOWS", "IS_MACOS", "IS_LINUX",
+    "PLATFORM",
+    "IS_WINDOWS",
+    "IS_MACOS",
+    "IS_LINUX",
 ]

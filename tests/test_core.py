@@ -14,7 +14,8 @@ def test_enabled_switch(tmp_path, monkeypatch):
     """供应商启停：set_enabled 持久化 + list_llms 返回 enabled（默认开）。"""
     from core import ask
 
-    monkeypatch.setattr(ask, "STATE_FILE", tmp_path / "state.json")
+    from core import state_store
+    monkeypatch.setattr(state_store, "STATE_FILE", tmp_path / "state.json")
     r = ask.set_enabled("deepseek", False)
     assert r == {"platform": "deepseek", "enabled": False}
     llms = {x["key"]: x for x in ask.list_llms()}
@@ -29,7 +30,8 @@ def test_enabled_map_and_login(tmp_path, monkeypatch):
     """_enabled_map：启停开关(默认开) 且 已登录 才参与轮换。"""
     from core import ask
 
-    monkeypatch.setattr(ask, "STATE_FILE", tmp_path / "state.json")
+    from core import state_store
+    monkeypatch.setattr(state_store, "STATE_FILE", tmp_path / "state.json")
     # 未登录 → 全 False（login 为空）
     m = ask._enabled_map()
     assert all(v is False for v in m.values())

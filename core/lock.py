@@ -32,6 +32,7 @@ _MEM_LOCKS: dict[str, object] = {}
 
 def _mem_lock_for(path: str):
     import threading
+
     if path not in _MEM_LOCKS:
         _MEM_LOCKS[path] = threading.Lock()
     return _MEM_LOCKS[path]
