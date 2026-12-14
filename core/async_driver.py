@@ -1164,7 +1164,9 @@ class SenseTimeDriver(AsyncWebDriver):
             await asyncio.sleep(0.5)
 
     async def send(self, prompt: str) -> None:
-        if not self._first_prompt:
+        # 只在新建会话首问时记 _first_prompt（current_cid 契约）；续接会话绝不覆盖。
+        # 旧实现 `if not self._first_prompt` 会把续接轮的普通提问误记成会话标识。
+        if not self._first_prompt and not await self._current_title():
             self._first_prompt = (prompt or "").strip()
         await super().send(prompt)
 
