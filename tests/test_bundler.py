@@ -107,7 +107,7 @@ class TestBundler:
         ])
         assert "a.py" in b._staged
         assert "b.ts" in b._staged
-        assert b.merge() == "===== a.py =====\n\n1\n\n===== b.ts =====\n\n2"
+        assert b.merge() == "\ufeff===== a.py =====\n\n1\n\n===== b.ts =====\n\n2"
 
     def test_stage_from_dicts_empty(self):
         b = stage_from_dicts([])

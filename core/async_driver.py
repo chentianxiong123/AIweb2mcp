@@ -452,7 +452,41 @@ class AsyncWebDriver:
                 raise UploadError(
                     f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
                     f"{self.p.upload_box_selector!r}: {e}") from e
-        await self.page.wait_for_timeout(500)
+        # 事件驱动等待：等文件 chip 出现（不猜时间）
+        import pathlib
+        await self._wait_upload_ready(pathlib.Path(abs_path).stem)
+
+    async def _wait_upload_ready(self, name: str, timeout: float = 15.0) -> None:
+        """事件驱动：等上传文件的 chip 出现（有则等，无则直接过，不阻塞）。
+
+        有 chip 的平台（商汤）：等 `FileDisplay_container` 出现含 name 的 chip。
+        无 chip 的平台（秘塔等）：`_has_chip` 返回 False，直接过，不报错。
+        超时（有 chip 但等不到）→ 明确抛 UploadError。
+        """
+        import time as _time
+        deadline = _time.monotonic() + timeout
+        has_chip = await self.page.evaluate(
+            """() => {
+              return !!document.querySelector('[class*="FileDisplay_container" i], [class*="file-item" i]');
+            }"""
+        )
+        if not has_chip:
+            return  # 该平台无 chip UI，不阻塞
+        while _time.monotonic() < deadline:
+            found = await self.page.evaluate(
+                """(name) => {
+                  const els = document.querySelectorAll('[class*="FileDisplay_container" i], [class*="file-item" i]');
+                  for (const el of els) {
+                    if (el.innerText && el.innerText.includes(name)) return true;
+                  }
+                  return false;
+                }""",
+                name,
+            )
+            if found:
+                return
+            await self.page.wait_for_timeout(500)
+        raise UploadError(f"平台 {self.p.key} 文件 {name!r} 上传后未出现 chip（等待超时）")
 
     async def upload_payload(self, name: str, buffer: bytes,
                             mime: str = "text/plain") -> None:
@@ -479,7 +513,8 @@ class AsyncWebDriver:
                 raise UploadError(
                     f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: "
                     f"{self.p.upload_box_selector!r}: {e}") from e
-        await self.page.wait_for_timeout(500)
+        # 事件驱动等待：等文件 chip 出现（不猜时间）
+        await self._wait_upload_ready(name)
 
     async def send(self, text: str) -> None:
         box = await self.pick_input()
