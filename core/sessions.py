@@ -97,6 +97,8 @@ class SessionPool:
         会话表只存绑定关系（platform/model/options/cid/url/title + calls），
         **不累积 token** —— 用量统计已迁到归档（core/archive.py）。
         """
+        # 惰性清理：握手前清掉 calls=0 且过期的空 token（防池子膨胀，不碰 calls>0）
+        self.prune_idle()
         with self._lock:
             prev = self._m.get(consumer, {})
             self._m[consumer] = {
@@ -133,6 +135,32 @@ class SessionPool:
     def size(self) -> int:
         with self._lock:
             return len(self._m)
+
+    def prune_idle(self) -> list[str]:
+        """惰性清理：删掉 calls=0（从没提问过）且创建超过 TTL 的空 token。
+
+        calls=0 的 token = 握手过但 agent 从没用（商汤/秘塔侧都没建会话，无上下文），
+        纯垃圾，删了零损失。不分平台（client 身份服务端根本不知道，分平台没意义）。
+        缓冲（TTL）防误删「刚握手还没提问」的活 token。
+
+        返回被删的 token 列表（调用方日志/测试用）。TTL=0（或配置）= 不清理。
+        不碰任何 calls>0 的 token（那是真会话，红线）。
+        """
+        import core.config as cfg
+        ttl_h = cfg.get_idle_token_ttl()
+        if ttl_h <= 0:
+            return []
+        now = time.time()
+        cutoff = now - ttl_h * 3600
+        dead: list[str] = []
+        with self._lock:
+            for token, e in list(self._m.items()):
+                if e.get("calls", 0) == 0 and e.get("created_at", 0) < cutoff:
+                    del self._m[token]
+                    dead.append(token)
+            if dead:
+                self._save()
+        return dead
 
     def touch(self, consumer: str) -> None:
         """一次 webchat 提问命中已有 token 时调用：刷新 last_used + 累加提问次数 calls。"""

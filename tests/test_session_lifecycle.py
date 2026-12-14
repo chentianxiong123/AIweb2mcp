@@ -253,3 +253,73 @@ def _mock_patch(module, attr, val):
         finally:
             setattr(module, attr, old)
     return _cm()
+
+
+# ---------------------------------------------------------------- 惰性清理：prune_idle（calls=0 过期空 token）
+
+def test_prune_idle_removes_zero_call_old_tokens(tmp_path, monkeypatch) -> None:
+    """calls=0 且创建超过 TTL 的 token 被清；calls>0 的绝不删。"""
+    import time as _t
+    import core.config as cfg
+    monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)  # TTL=1h
+
+    p = sm.SessionPool(tmp_path / "sessions.json")
+    # 关闭 bind 的自动清理（setup 阶段），以便手动控制 created_at 再测 prune_idle
+    monkeypatch.setattr(p, "prune_idle", lambda: [])
+    now = _t.time()
+    p.bind("dead-token", "sensetime", "m", cid="", count=False)
+    p._m["dead-token"]["created_at"] = now - 2 * 3600   # calls=0 + 2h 前 → 该删
+    p.bind("live-token", "sensetime", "m", cid="c1", count=True)
+    p._m["live-token"]["created_at"] = now - 10 * 3600  # calls=1 → 不删（红线）
+    p._m["live-token"]["calls"] = 1
+    p.bind("fresh-token", "sensetime", "m", cid="", count=False)
+    p._m["fresh-token"]["created_at"] = now - 600        # calls=0 + 刚创建 → 保留
+    monkeypatch.undo()  # 恢复自动清理 + 恢复真实 prune_idle
+
+    # 手动调 prune_idle（此时 dead-token 已过期 2h）
+    removed = p.prune_idle()
+    assert "dead-token" in removed, f"过期的 calls=0 token 该删，removed={removed}"
+    assert p.get("dead-token") is None
+    assert p.get("live-token") is not None, "calls>0 的 token 绝不能删"
+    assert p.get("fresh-token") is not None, "刚握手（缓冲内）的 calls=0 token 保留"
+
+
+def test_prune_idle_keeps_zero_call_fresh(tmp_path, monkeypatch) -> None:
+    """calls=0 但在缓冲内（刚握手）的 token 保留。"""
+    import time as _t
+    import core.config as cfg
+    monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)
+    p = sm.SessionPool(tmp_path / "sessions.json")
+    p.bind("fresh", "metaso", "m", cid="", count=False)
+    p._m["fresh"]["created_at"] = _t.time() - 120  # 2 分钟前
+    removed = p.prune_idle()
+    assert "fresh" not in removed
+    assert p.get("fresh") is not None
+
+
+def test_prune_idle_disabled_when_ttl_zero(tmp_path, monkeypatch) -> None:
+    """TTL=0（配置关闭清理）→ 什么都不删。"""
+    import time as _t
+    import core.config as cfg
+    monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 0.0)
+    p = sm.SessionPool(tmp_path / "sessions.json")
+    p.bind("old-dead", "sensetime", "m", cid="", count=False)
+    p._m["old-dead"]["created_at"] = _t.time() - 100 * 3600
+    removed = p.prune_idle()
+    assert removed == []
+    assert p.get("old-dead") is not None, "TTL=0 时不删任何 token"
+
+
+def test_bind_triggers_prune_idle(tmp_path, monkeypatch) -> None:
+    """bind 自动触发 prune_idle（惰性：握手前清死 token）。"""
+    import time as _t
+    import core.config as cfg
+    monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)
+    p = sm.SessionPool(tmp_path / "sessions.json")
+    # 先放一个 2h 前的 calls=0 死 token
+    p.bind("stale", "sensetime", "m", cid="", count=False)
+    p._m["stale"]["created_at"] = _t.time() - 2 * 3600
+    # 新握手（bind）→ 自动清掉 stale
+    p.bind("new-client", "sensetime", "m", cid="c2", count=False)
+    assert p.get("stale") is None, "bind 时惰性清理了过期的 calls=0 token"
+    assert p.get("new-client") is not None

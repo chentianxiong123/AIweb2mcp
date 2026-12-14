@@ -354,6 +354,7 @@ DEFAULT_SETTINGS = {
     "notify_success": False,  # 成功（默认静音，不打扰）
     "notify_failure": True,   # 失败（需要关注）
     "max_log": 10000,        # 任务日志保留条数
+    "idle_token_ttl": 1.0,   # calls=0（从没提问过）的空 token 多少小时后自动清（0=不清）
     "password": "",          # 访问密码（空=不启用）
     "mcp_auth": "off",       # MCP 鉴权开关：off=不鉴权 / on=需 Bearer 密码（需 password 非空）
     "ip_whitelist": "",      # IP 白名单（逗号分隔，空=不限）
@@ -417,6 +418,17 @@ def get_cdp_url() -> str:
 def set_cdp_url(url: str) -> None:
     s = _settings()
     s["connect_cdp"] = url.strip()
+    _save_settings(s)
+
+
+def get_idle_token_ttl() -> float:
+    """calls=0（从没提问过）的空 token 多少小时后自动清（小时，0=不清理）。"""
+    return float(_settings().get("idle_token_ttl", 1.0))
+
+
+def set_idle_token_ttl(hours: float) -> None:
+    s = _settings()
+    s["idle_token_ttl"] = max(0.0, float(hours))
     _save_settings(s)
 
 
