@@ -64,18 +64,23 @@ _OBSERVER_TICK_JS = r"""() => {
   const normPrompt = s => (s || '').replace(/\s+/g, ' ').trim();
   // 发送确认（防旧答案冒充）：先在用户区看到本轮 prompt，才允许判完成。
   // promptNorm 以本轮完整 prompt 为准（Python 侧 normalize 后传入，Enter 落库后才匹配）。
+  // 基线取“本轮开始回答时的节点数”：prompt 落库后节点数不再变，回答节点是其后新增的。
+  // 注意：商汤 assistant 节点可能是流式追加文本而非新增节点——若基线后无新节点，
+  // 最后节点本身就是本轮回答（文本相对 prompt 之后的内容），此时旧逻辑
+  // “看最后一个节点”成立；但必须 sawPrompt 已真且 sawGen 或文本已变，才算本轮。
   if (!st.sawPrompt && c.promptNorm) {
     const hit = [...document.querySelectorAll('[class*="PopUser_question-text"]')]
       .some(e => normPrompt(e.innerText) === c.promptNorm);
     if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
     st.sawPrompt = true;
-    st.baselineCount = nodes.length;  // 以进会话那刻的节点数为基线
+    st.baselineCount = nodes.length;  // prompt 落库那刻的节点数
+    st.baselineLast = nodes.length ? normPrompt(nodes[nodes.length - 1].innerText) : '';
     st.stable = 0; st.last = ''; st.sawGen = false;
   }
   if (!st.sawPrompt) return false;
-  // 只看基线之后新增的 assistant 节点（基线前是历史答案，一律不算本轮完成）
+  // 本轮回答节点：基线之后新增节点；无新增时最后节点即本轮（流式追加在同一节点）。
   const fresh = nodes.slice(Math.max(0, st.baselineCount));
-  const lastNode = fresh[fresh.length - 1];
+  const lastNode = fresh.length ? fresh[fresh.length - 1] : nodes[nodes.length - 1];
   let parts = [];
   fresh.forEach(n => {
     const x = n.cloneNode(true);
@@ -99,6 +104,11 @@ _OBSERVER_TICK_JS = r"""() => {
     }
   }
   if (gen) { st.sawGen = true; st.stable = 0; st.last = lastText; return false; }
+  // 无新节点（流式追加同节点）时：必须先见过生成信号，或文本相对 prompt 落库时已变，
+  // 否则最后节点还是旧答案，绝不判完成。
+  const isFreshNode = fresh.length > 0;
+  const changedSinceBaseline = lastText !== (st.baselineLast || '');
+  if (!isFreshNode && !st.sawGen && !changedSinceBaseline) return false;
   if (lastText === st.last && lastText) st.stable++; else { st.stable = 0; st.last = lastText; }
   const need = st.sawGen ? 1 : c.needStable;
   if (lastText && st.stable >= need) st.done = true;
