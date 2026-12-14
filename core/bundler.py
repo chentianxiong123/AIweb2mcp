@@ -47,7 +47,7 @@ class Bundler:
     def stage(self, name: str, b64: str) -> None:
         """接收下游传来的文件内容（base64 解码）到内存区。
 
-        越界/超限/重复名 → 明确抛 BundlerError。
+        name 为**相对路径**（合并头显示），防目录穿越/超限/重复名 → 明确抛 BundlerError。
         """
         name = self._norm_name(name)
         if name in self._staged:
@@ -56,29 +56,6 @@ class Bundler:
             data = base64.b64decode(b64, validate=True)
         except Exception as e:
             raise BundlerError(f"文件 {name!r} base64 解码失败: {e}") from e
-        self._check_size(name, len(data))
-        self._staged[name] = data
-
-    def stage_path(self, path: str, root: str = "") -> None:
-        """**从本地文件读**（下游只传路径，零 token 编码）。
-
-        path 为下游 agent 看到的**真实路径**：绝对路径直接用；相对路径按 root 解析
-        （root 默认服务端 cwd）。读不到 → 明确抛 BundlerError（不静默）。
-        """
-        import pathlib
-        p = pathlib.Path(path).expanduser()
-        if not p.is_absolute():
-            p = (pathlib.Path(root).expanduser() if root else pathlib.Path.cwd()) / p
-        p = p.resolve()
-        if not p.is_file():
-            raise BundlerError(f"文件不存在: {path!r}")
-        try:
-            data = p.read_bytes()
-        except Exception as e:
-            raise BundlerError(f"读取文件失败 {path!r}: {e}") from e
-        name = str(p)  # 合并头用绝对路径，下游一看就知是哪个文件
-        if name in self._staged:
-            raise BundlerError(f"重复文件: {path!r}")
         self._check_size(name, len(data))
         self._staged[name] = data
 
@@ -143,17 +120,13 @@ class Bundler:
         return hashlib.sha256(self.merge().encode("utf-8")).hexdigest()[:12]
 
 
-def stage_from_dicts(items: list[dict], root: str = "") -> Bundler:
-    """从 MCP 参数构造并暂存。
+def stage_from_dicts(items: list[dict]) -> Bundler:
+    """从 MCP 参数 [{name, b64}, ...] 构造并暂存。
 
-    每个元素两种形态：
-    - {"path": "/abs/a.py"}：**服务端读文件**（下游只传路径，零 token 编码）
-    - {"name": "a.py", "b64": "..."}：下游传内容（跨机兜底）
+    name 为**相对路径**（如 `core/login.py`，合并头显示），b64 为 base64 内容。
+    客户端读文件 + b64encode（纯代码，零 LLM token），服务端只收内容。
     """
     b = Bundler()
     for it in items or []:
-        if it.get("path"):
-            b.stage_path(it["path"], root=root)
-        else:
-            b.stage(it.get("name", ""), it.get("b64", ""))
+        b.stage(it.get("name", ""), it.get("b64", ""))
     return b

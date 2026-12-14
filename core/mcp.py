@@ -160,7 +160,7 @@ def _bound_options(pool, token: str, platform: str):
 @mcp.tool()
 @mcp_error_contract
 async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
-                  files: list[dict] | None = None, root: str = "") -> str:
+                  files: list[dict] | None = None) -> str:
     """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
@@ -169,15 +169,13 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
         file: 可选本地文件路径（如 /path/x.txt / x.pdf），提问前上传到平台输入区。
               文件类型受平台白名单限制（不在白名单明确报 UploadError）；
               代码文件（.py/.ts）多数平台不在白名单，建议读内容塞进 prompt。
-        files: 可选源码文件列表（**下游优先只传路径，服务端读+合并成一个 txt 再上传**），
-              每个元素两种形态：
-                - {"path": "/abs/src/a.py"}：**服务端读文件**（下游只传路径，零 token 编码）
-                - {"name": "a.py", "b64": "<base64>"}：下游传内容（跨机兜底，下游自编码）
+        files: 可选源码文件列表（**服务端合并成一个 txt 再上传**），
+              每个元素 {"name": "相对路径.py", "b64": "<base64内容>"}。
+              **name 是相对路径**（如 `core/login.py`，合并头显示 `===== core/login.py =====`）；
+              **客户端读文件 + b64encode（纯代码，零 LLM token）**，服务端只收内容。
               服务端把多个文件合并成一个带 `===== 路径 =====` 头的 txt，内存直传（不落盘）
               上传给平台，用完销毁——下游完全不感知打包/白名单。语言不限（文本源码）。
               与 file 互斥：传了 files 就忽略 file。
-        root: 可选项目根目录；files 里的相对路径按它解析（默认服务端 cwd）。
-              下游 agent 传自己看到的**真实路径**（绝对路径最好），路径与 agent 一致。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -193,7 +191,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "",
     file_payload = None
     if files:
         from core.bundler import stage_from_dicts
-        bundler = stage_from_dicts(files, root=root)
+        bundler = stage_from_dicts(files)
         # 合并成内存 bytes，直接作为 Playwright FilePayload（不落盘、无需临时文件）
         file_payload = {"name": "bundle.txt", "mime": "text/plain",
                        "buffer": bundler.merge().encode("utf-8")}
