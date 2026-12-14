@@ -21,6 +21,8 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from core.waiting import POLL_DELAY, settle
+
 HIST_ITEM = '[class*="chat-history-item"]'
 HIST_CONTENT = '[class*="chat-history-item-content"]'
 HIST_ICONS = '[class*="chat-history-item-icons"]'
@@ -75,7 +77,7 @@ async def ensure_side_open(page: Any) -> None:
                     return
             except Exception:
                 pass
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(POLL_DELAY)
 
 
 async def visible_titles(page: Any) -> list[str]:
@@ -129,7 +131,7 @@ async def delete_one(page: Any, kw: str) -> str:
     )
     if r != "clicked":
         return r
-    await page.wait_for_timeout(1200)
+    await settle(page, 1200)  # 删除弹窗渲染过渡
     c = await page.evaluate("""() => {
       const dlg = document.querySelector(
         '[class*="ant-modal"], [class*="modal" i], [class*="confirm" i], [role="dialog"]');
@@ -151,7 +153,7 @@ async def delete_one(page: Any, kw: str) -> str:
           }
         }""")
         return f"confirm={c}"
-    await page.wait_for_timeout(1000)
+    await settle(page, 1000)  # 删除后列表刷新过渡
     return "deleted"
 
 

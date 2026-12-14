@@ -9,35 +9,21 @@
 
 新供应商接入只需 3 步：
   1. 实现驱动接口（可参考 core/async_driver.py 的 AsyncWebDriver）
-  2. register("<平台key>", 驱动类)   —— 在驱动模块导入时注册
+  2. register_platform("<平台key>", 驱动类, 适配器工厂) —— core.platforms 唯一注册入口
   3. 在 platforms_data.json 加配置（URL / 登录 / 模型 / 思考区 / 来源区）
 之后下游握手时选它即可（list_web_llms 会列出来），webchat 自动生效。
+
+本模块仅为历史兼容转发层，真实注册表在 core.platforms。
 """
 
 from __future__ import annotations
 
-_DRIVERS: dict[str, type] = {}
-_DEFAULT: type | None = None
+from core.platforms import get_driver, register_platform
 
 
 def register(platform: str, driver_cls: type) -> None:
-    """注册某平台的驱动类（覆盖同 key）。"""
-    _DRIVERS[platform] = driver_cls
+    """兼容旧入口：转发到 core.platforms.register_platform（无归档工厂）。"""
+    register_platform(platform, driver_cls)
 
 
-def get_driver(platform: str) -> type:
-    """取平台驱动类；未注册回退默认驱动（AsyncWebDriver）。"""
-    return _DRIVERS.get(platform, _DEFAULT)
-
-
-def _bootstrap() -> None:
-    """内置注册：秘塔 + 商汤。新供应商在自身驱动模块里 register()。"""
-    global _DEFAULT
-    from core.async_driver import AsyncWebDriver, SenseTimeDriver
-
-    _DEFAULT = AsyncWebDriver
-    _DRIVERS.setdefault("metaso", AsyncWebDriver)
-    _DRIVERS.setdefault("sensetime", SenseTimeDriver)
-
-
-_bootstrap()
+__all__ = ["get_driver", "register", "register_platform"]

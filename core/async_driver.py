@@ -31,6 +31,9 @@ from core.platform import IS_MACOS
 from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_HIST_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
 from core.sensetime_sidebar import visible_titles as _sidebar_visible_titles
+from core.waiting import POLL_DELAY
+from core.waiting import settle as _settle
+from core.waiting import wait_until as _wait_until
 
 # 事件驱动等待：wait_for_function 默认按 rAF（~16ms）在浏览器内推进状态机。
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
@@ -377,7 +380,7 @@ class AsyncWebDriver:
         # 浏览器级点击 → 全局串行（跨平台并发不打架）
         async with _input_guard():
             await tab.click()
-        await self.page.wait_for_timeout(600)
+        await _settle(self.page, 600)
 
     async def set_options(self, options: dict | None) -> None:
         """切换选型维度（默认实现只处理 type=single 单选范围；toggle 由子类自理）。
@@ -414,12 +417,12 @@ class AsyncWebDriver:
                 continue
             async with _input_guard():
                 await self.page.locator(open_sel).first.click()
-                await self.page.wait_for_timeout(500)
+                await _settle(self.page, 500)
                 item = self.page.locator(item_sel).first
                 if await item.count() == 0:
                     raise SelectorError(f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
                 await item.click()
-            await self.page.wait_for_timeout(500)
+            await _settle(self.page, 500)
 
     async def _choose_upload_target(self):
         """选上传路径（通用）：返回 ("static", locator) 或 ("chooser", 上传框 locator)。
@@ -555,7 +558,7 @@ class AsyncWebDriver:
             or 0
         )
         if clicked:
-            await self.page.wait_for_timeout(600)
+            await _settle(self.page, 600)
             left = await self._input_area_chip_texts()
             if left:
                 raise UploadError(
@@ -577,7 +580,7 @@ class AsyncWebDriver:
             fresh = [t for t in await self._input_area_chip_texts() if t not in pre_existing and stem in t]
             if fresh and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
                 return
-            await self.page.wait_for_timeout(500)
+            await _settle(self.page, 500)
         raise UploadError(
             f"平台 {self.p.key} 文件 {name!r} 未进入可发送状态（等待超时：新附件卡未出现或仍在上传/解析中，旧附件不算）"
         )
@@ -707,13 +710,15 @@ class AsyncWebDriver:
         # 这 3 秒是猜时间冗余（ready 出现就浪费，没出现也救不了）。
 
     async def current_cid(self) -> str:
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            m = re.search(self.p.conversation_id_pattern, self.page.url)
-            if m:
-                return m.group(1)
-            await asyncio.sleep(0.5)
-        return ""
+        async def _url_has_id() -> bool:
+            return bool(re.search(self.p.conversation_id_pattern, self.page.url))
+
+        try:
+            await _wait_until(_url_has_id, timeout=15.0, stage="等会话 URL 出现 id")
+        except TimeoutError:
+            return ""  # URL 模式无 id（子类自理）：按契约返回空，不臆造
+        m = re.search(self.p.conversation_id_pattern, self.page.url)
+        return m.group(1) if m else ""
 
     async def session_alive(self) -> bool:
         """已导航到某会话后，判断该会话是否还活着（消息区有历史内容）。
@@ -724,20 +729,23 @@ class AsyncWebDriver:
         """
         if not self.p.message_list_selector:
             return True  # 没配消息区选择器 → 无从判断，不拦（保持旧行为）
+
         # 消息区渲染是异步的（并发/跨平台时更慢），**不能立即判空**——
         # 立即查会偶发误判「会话失效」（实际只是渲染没完）。事件驱动等多渲染。
-        deadline = time.monotonic() + 4.0
-        while True:
+        async def _rendered() -> bool:
             els = self.page.locator(self.p.message_list_selector)
             n = await els.count()
-            if n > 0:
-                for i in range(n):
-                    txt = await els.nth(i).inner_text()
-                    if txt and txt.strip():
-                        return True
-            if time.monotonic() >= deadline:
-                return False  # 等多久了仍空 → 真失效
-            await asyncio.sleep(0.5)
+            for i in range(n):
+                txt = await els.nth(i).inner_text()
+                if txt and txt.strip():
+                    return True
+            return False
+
+        try:
+            await _wait_until(_rendered, timeout=4.0, stage="等会话消息区渲染")
+            return True
+        except TimeoutError:
+            return False  # 等多久了仍空 → 真失效
 
     # -- 完成判定 ------------------------------------------------------
 
@@ -881,13 +889,17 @@ class AsyncWebDriver:
         out_sels = selector_candidates(self.p.logged_out_selector)
         if not in_sels and not out_sels:
             return  # 没配登录态选择器，无从等，交由 check_logged_in 报错
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if in_sels and await self._first_present(in_sels) is not None:
-                return
-            if out_sels and await self._first_present(out_sels) is not None:
-                return
-            await asyncio.sleep(0.2)
+
+        async def _state_shown() -> bool:
+            return bool(
+                (in_sels and await self._first_present(in_sels) is not None)
+                or (out_sels and await self._first_present(out_sels) is not None)
+            )
+
+        try:
+            await _wait_until(_state_shown, timeout=timeout, stage="等登录态渲染")
+        except TimeoutError:
+            pass  # 超时不抛：交由 check_logged_in 按最终状态明确判定/报错
 
     async def check_logged_in(self) -> bool:
         """用平台配置判断登录态。
@@ -949,7 +961,7 @@ class SenseTimeDriver(AsyncWebDriver):
             # 前缀匹配：侧边栏标题（截断）是完整 prompt 的开头
             if any(title.startswith(t) or t in title for t in titles if t):
                 break
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(POLL_DELAY * 2)  # 侧边栏懒加载轮询（POLL_DELAY 的 2 倍）
         items = self.page.locator(self._HIST)
         n = await items.count()
         for i in range(n):
@@ -1041,7 +1053,7 @@ class SenseTimeDriver(AsyncWebDriver):
                             return
                     except Exception:
                         continue
-            await asyncio.sleep(1.0)
+            await asyncio.sleep(POLL_DELAY * 2)  # 侧边栏懒加载轮询（POLL_DELAY 的 2 倍）
 
     #: 首条提问文本 = 商汤会话标题（平台行为：侧边栏标题 = 首条用户提问）。
     #: 不靠侧边栏读标题（要等 ~6s 加载），直接用提问文本当会话标识。
@@ -1070,7 +1082,7 @@ class SenseTimeDriver(AsyncWebDriver):
         # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
         async with _input_guard():
             await drop.click()
-            await self.page.wait_for_timeout(400)
+            await _settle(self.page, 400)
             # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
             item_sel = mcfg.get("item_selector", "")
             if not item_sel:
@@ -1079,7 +1091,7 @@ class SenseTimeDriver(AsyncWebDriver):
             if await item.count() == 0:
                 raise SelectorError(f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
             await item.click()
-            await self.page.wait_for_timeout(600)
+            await _settle(self.page, 600)
 
     async def set_options(self, options: dict | None) -> None:
         """商汤选项开关（深度思考/联网）：**状态感知 + 点到位验证**（不盲点）。
@@ -1125,11 +1137,11 @@ class SenseTimeDriver(AsyncWebDriver):
                     break  # 已是目标态，不用点
                 async with _input_guard():
                     await loc.click()
-                await self.page.wait_for_timeout(400)
+                await _settle(self.page, 400)
                 # 商汤「联网」点击会弹出说明浮层，Esc 关闭（挡后续交互）。
                 try:
                     await self.page.keyboard.press("Escape")
-                    await self.page.wait_for_timeout(200)
+                    await _settle(self.page, 200)
                 except Exception:
                     pass
             # 最终验证（不兜底：切不到位就抛错，明确报）
@@ -1161,7 +1173,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 )
                 if not txt:
                     return
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(POLL_DELAY)
 
     async def send(self, prompt: str) -> None:
         # 只在新建会话首问时记 _first_prompt（current_cid 契约）；续接会话绝不覆盖。

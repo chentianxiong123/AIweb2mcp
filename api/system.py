@@ -1,0 +1,199 @@
+"""system 路由域（FastAPI APIRouter，路径与函数体由 ui_server 拆分而来，行为不变）。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+from core import ask
+from core.config import (
+    _save_settings,
+    _settings,
+    get_browser,
+    get_cdp_url,
+    get_headless,
+    get_host,
+    get_interval,
+    get_ip_whitelist,
+    get_language,
+    get_max_log,
+    get_mcp_auth,
+    get_mode,
+    get_notify,
+    get_notify_flags,
+    get_password,
+    get_port,
+    get_theme,
+    get_timeout,
+    set_browser,
+    set_cdp_url,
+    set_headless,
+    set_interval,
+    set_ip_whitelist,
+    set_language,
+    set_max_log,
+    set_mcp_auth,
+    set_mode,
+    set_notify,
+    set_notify_flags,
+    set_password,
+    set_theme,
+    set_timeout,
+)
+from core.scheduler import scheduler
+
+router = APIRouter()
+
+AVAILABLE_BROWSERS = ["chrome", "msedge"]  # 系统浏览器（复用本机，不下载）
+
+
+class BrowserReq(BaseModel):
+    value: str
+
+
+class SettingsReq(BaseModel):
+    mode: str = ""
+    cdp: str = ""
+    min_interval: float | None = None
+    max_interval: float | None = None
+    timeout: float | None = None
+    host: str = ""
+    port: int | None = None
+    notify: bool | None = None
+    notify_flags: dict | None = None
+    max_log: int | None = None
+    theme: str = ""
+    language: str = ""
+    password: str | None = None
+    mcp_auth: str | None = None
+    ip_whitelist: str | None = None
+    headless: bool | None = None
+
+
+@router.get("/api/browser")
+def api_browser() -> dict:
+    return {"current": get_browser(), "available": AVAILABLE_BROWSERS}
+
+
+@router.post("/api/browser")
+def api_set_browser(req: BrowserReq) -> dict:
+    set_browser(req.value)
+    return {"current": get_browser(), "available": AVAILABLE_BROWSERS}
+
+
+@router.get("/api/settings")
+def api_settings() -> dict:
+    lo, hi = get_interval()
+    return {
+        "mode": get_mode(),
+        "browser": get_browser(),
+        "cdp": get_cdp_url(),
+        "min_interval": lo,
+        "max_interval": hi,
+        "timeout": get_timeout(),
+        "headless": get_headless(),
+        "host": get_host(),
+        "port": get_port(),
+        "notify": get_notify(),
+        "notify_flags": get_notify_flags(),
+        "max_log": get_max_log(),
+        "theme": get_theme(),
+        "language": get_language(),
+        "password_set": bool(get_password()),  # 不回传明文，只回传是否已设置
+        "mcp_auth": get_mcp_auth(),
+        "ip_whitelist": ",".join(get_ip_whitelist()),
+    }
+
+
+@router.post("/api/settings")
+def api_set_settings(req: SettingsReq) -> dict:
+    if req.mode:
+        set_mode(req.mode)
+    if req.cdp != "":
+        set_cdp_url(req.cdp)
+    if req.min_interval is not None and req.max_interval is not None:
+        set_interval(req.min_interval, req.max_interval)
+    if req.timeout is not None:
+        set_timeout(req.timeout)
+    if req.headless is not None:
+        set_headless(req.headless)
+    if req.host:
+        s = _settings()
+        s["host"] = req.host
+        _save_settings(s)
+    if req.port is not None:
+        s = _settings()
+        s["port"] = int(req.port)
+        _save_settings(s)
+    if req.notify is not None:
+        set_notify(req.notify)
+    if req.notify_flags is not None:
+        set_notify_flags(req.notify_flags)
+    if req.max_log is not None:
+        set_max_log(req.max_log)
+    if req.theme:
+        set_theme(req.theme)
+    if req.language:
+        set_language(req.language)
+    if req.password is not None:
+        set_password(req.password)
+    if req.mcp_auth is not None:
+        set_mcp_auth(req.mcp_auth)
+    if req.ip_whitelist is not None:
+        set_ip_whitelist(req.ip_whitelist)
+    return api_settings()
+
+
+@router.get("/api/scheduler/status")
+def api_scheduler_status() -> dict:
+    """调度运行态：冷却中平台 + 会话规模 + 队列忙闲。"""
+    st = scheduler.status()
+    # 补上各平台登录态（面板用）
+    plats = {p["key"]: p for p in ask.list_llms()}
+    cooling = {}
+    for k, v in st["cooling"].items():
+        cooling[k] = {"remain": v, "name": plats.get(k, {}).get("name", k)}
+    return {"cooling": cooling, "sessions": st["sessions"]}
+
+
+class TaskClearReq(BaseModel):
+    mode: str = "filtered"  # all | filtered | before
+    before: float = 0
+    confirm: str = ""
+    status: str = ""
+    platform: str = ""
+    q: str = ""
+    since: float = 0
+    until: float = 0
+    client_name: str = ""
+    consumer: str = ""
+    model: str = ""
+    min_duration_ms: int = 0
+
+
+@router.post("/api/browser/stop")
+async def api_browser_stop() -> dict:
+    """关闭服务浏览器（用户要开登录窗口前先关它）。懒启动：下次用时自动再起。"""
+    from core.hub import BrowserHub
+
+    await BrowserHub.instance().close()
+    return {"ok": True, "running": BrowserHub.instance().status()["running"]}
+
+
+@router.get("/api/browser/status")
+def api_browser_status() -> dict:
+    """工作浏览器状态：是否在跑、模式、各平台页面 URL。"""
+    from core.hub import BrowserHub
+
+    return BrowserHub.instance().status()
+
+
+@router.get("/api/gate/status")
+def api_gate_status() -> dict:
+    """全局任务闸门状态：idle / chat / archive / inspect。
+
+    同一时间只允许一类任务（问答 / 归档 / 登录检测）——禁止两个一起用。
+    """
+    from core.task_gate import gate
+
+    return gate.status()

@@ -35,6 +35,8 @@ from core.sensetime_sidebar import HIST_ITEM as _SIDEBAR_ITEM
 from core.sensetime_sidebar import ensure_side_open as _sidebar_ensure_open
 from core.store import append_jsonl, read_json, write_json
 from core.task_gate import TaskGateError, gate
+from core.waiting import POLL_DELAY
+from core.waiting import settle as _settle_page
 
 ARCHIVE_DIR = DATA_DIR / "archive"
 ERRORS_FILE = ARCHIVE_DIR / "errors.jsonl"
@@ -351,7 +353,7 @@ class SenseTimeAdapter(BaseAdapter):
             }}""")
             if n > 0:
                 return
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(POLL_DELAY)
 
     async def _read_websearch(self, page) -> list[str]:
         """读当前页已展开的联网搜索来源（websearch 条点开后的 chatContentWebSearch）。
@@ -541,7 +543,7 @@ class SenseTimeAdapter(BaseAdapter):
             if scrolled in (0, -1):
                 stable_rounds += 1
             max_rounds -= 1
-            await page.wait_for_timeout(800)
+            await _settle_page(page, 800)  # 虚拟列表滚动后等渲染过渡
         self._seen = seen | self._seen
         return sessions
 
@@ -561,7 +563,7 @@ class SenseTimeAdapter(BaseAdapter):
             sel,
         )
         if n:
-            await page.wait_for_timeout(2500)
+            await _settle_page(page, 2500)  # 来源面板渲染过渡（业务完成仍以读到内容为准）
 
     async def fetch_session(self, page, sid: str) -> dict:
         """按 sid（title 哈希）定位会话并读 DOM。"""
@@ -615,10 +617,25 @@ class SenseTimeAdapter(BaseAdapter):
         return hashlib.sha1(title.encode("utf-8")).hexdigest()[:16]
 
 
-_ADAPTERS: dict[str, BaseAdapter] = {
-    "metaso": MetasoAdapter(),
-    "sensetime": SenseTimeAdapter(),
-}
+# 适配器实例缓存（类由 core.platforms 统一注册表给出，见 register_platform）
+_ADAPTERS: dict[str, BaseAdapter] = {}
+
+
+def _register_archive_adapters() -> None:
+    """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
+    from core.platforms import get_archive_adapter_factory, register_platform
+
+    if get_archive_adapter_factory("metaso") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("metaso", AsyncWebDriver, MetasoAdapter, default=True)
+    if get_archive_adapter_factory("sensetime") is None:
+        from core.async_driver import SenseTimeDriver
+
+        register_platform("sensetime", SenseTimeDriver, SenseTimeAdapter)
+
+
+_register_archive_adapters()
 
 # 商汤 DOM 版适配器（API 加密，改走 DOM 路线）
 
@@ -631,6 +648,13 @@ def get_adapter(platform: str) -> BaseAdapter:
     不碰真上游即可跑完整归档流程（含页面内 fetch 新架构）。
     """
     a = _ADAPTERS.get(platform)
+    if a is None:
+        from core.platforms import get_archive_adapter_factory
+
+        factory = get_archive_adapter_factory(platform)
+        if factory is not None:
+            a = factory()
+            _ADAPTERS[platform] = a
     if a is None and platform.startswith("mock"):
         # chat_url 用 mock 平台自己的 url（否则记到 JSONL 的 url 是秘塔域名）
         try:

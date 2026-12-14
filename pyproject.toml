@@ -63,7 +63,7 @@ warn_return_any = false
 check_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["core.browser_spec", "core.sensetime_sidebar", "core.store", "core.settings_model"]
+module = ["core.browser_spec", "core.sensetime_sidebar", "core.store", "core.settings_model", "core.state_store", "core.platforms", "core.waiting"]
 disallow_untyped_defs = true
 disallow_incomplete_defs = true
 

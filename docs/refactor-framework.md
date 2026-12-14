@@ -64,3 +64,14 @@
 - 保留项（格式器不改、行为不变）：JS 字符串内的选择器表达式按项目既有
   字符串写法保留；长行已拆，无 noqa 豁免新增（login/store 两处 SIM115
   是子进程长驻句柄/自管理临时文件的明确例外，已在行内注明原因）。
+
+## 本轮完成（平台注册 / 等待原语 / 路由按域拆）
+
+- 平台注册合一：新增 core/platforms.py 唯一注册表（驱动+归档一处注册），
+  core/drivers.py 退为兼容转发；archive._ADAPTERS 改经工厂懒实例化。
+- 等待原语统一：新增 core/waiting.py（wait_until 事件驱动 + settle UI 过渡
+  命名入口 + POLL_DELAY 单点）；async_driver/archive/sidebar 散落等待全部归口。
+- 路由按域拆：ui_server.py 873→161 行（只剩组装/中间件/main），
+  api/ 包 8 个域文件各一 Router 共 48 路由；static catch-all 最后挂载
+  （顺序契约，防吞其余域路由）。路由总数与拆分前一致，160 测试兜底。
+- mypy 覆盖扩至统一层 7 模块（--follow-imports=skip 口径零错）。
