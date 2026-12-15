@@ -82,6 +82,16 @@ class Provider:
     # 所以不能靠 input[type=file] 直接定位，必须走「真实点击上传框 → 接住 file chooser」。
     # 空 = 该平台未配上传能力（调 upload_file 会明确报 NOT_SUPPORTED）。
     upload_box_selector: str = ""
+    # 平台上传性质（MCP 阶段拦截的唯一依据，缺省 = 未声明该能力）：
+    # - upload_doc_accept：文档口后缀白名单（小写带点）。空 = 文档直传不支持。
+    # - upload_image_accept：图片口后缀白名单。空 = 图片不支持。
+    # - upload_image_box_index：图片口在 upload_box_selector 命中集中的下标
+    #   （商汤双入口 0=文档 1=图片）；None = 图片走静态 input 或与文档同口。
+    # - upload_mixed_allowed：文档+图片同轮混发是否允许（默认禁止，商汤实测串味）。
+    upload_doc_accept: tuple = ()
+    upload_image_accept: tuple = ()
+    upload_image_box_index: int | None = None
+    upload_mixed_allowed: bool = False
 
     @classmethod
     def from_json(cls, key: str, data: dict) -> Provider:

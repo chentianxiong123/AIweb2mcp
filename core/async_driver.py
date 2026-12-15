@@ -433,14 +433,12 @@ class AsyncWebDriver:
                 await item.click()
             await _settle(self.page, 500)
 
-    async def _choose_upload_target(self):
+    async def _choose_upload_target(self, kind: str = "doc"):
         """选上传路径（通用）：返回 ("static", locator) 或 ("chooser", 上传框 locator)。
 
-        两条路径自动选（不靠猜）：
-        1. 静态 `input[type=file]` 在 DOM 里 → `set_input_files` 直接设（最稳，绕过 UI）。
-           秘塔式：DOM 里有 file input，Playwright 会按 accept 校验。
-        2. 无静态 file input → file chooser 模式：真实点击上传框 → `expect_file_chooser`
-           接住系统文件选择。商汤式：点击上传框后才**动态创建** file input。
+        kind: "doc"（文档口）/ "image"（图片口）。双入口平台（商汤）靠
+        Provider.upload_image_box_index 区分下标（0=文档 1=图片）；静态 input
+        平台（秘塔）只有一个口，两类同走静态路径，靠 accept 区分。
         """
         # 1) 静态 file input 优先（直接 set_input_files，最稳）
         static_in = self.page.locator('input[type="file"]')
@@ -451,10 +449,18 @@ class AsyncWebDriver:
         sel = self.p.upload_box_selector or ""
         if not sel:
             raise UploadError(f"平台 {self.p.key} 无静态 file input 且未配 upload_box_selector，无法上传")
-        box = self.page.locator(sel).first
-        if await box.count() == 0:
+        box = self.page.locator(sel)
+        n = await box.count()
+        if n == 0:
             raise UploadError(f"平台 {self.p.key} 上传框未出现: {sel!r}")
-        return "chooser", box
+        if kind == "image":
+            idx = self.p.upload_image_box_index
+            if idx is None:
+                raise UploadError(f"平台 {self.p.key} 未声明图片入口下标（upload_image_box_index），无法选图片口")
+            if idx >= n:
+                raise UploadError(f"平台 {self.p.key} 图片口下标 {idx} 超出上传框数量 {n}（页面改版？）")
+            return "chooser", box.nth(idx)
+        return "chooser", box.first
 
     # ================== 会话时序（铁律：先选会话，再传附件） ==================
     # 商汤是单页应用：URL 恒为根路径，选中会话只活在前端状态里。
@@ -588,16 +594,36 @@ class AsyncWebDriver:
         if not has_any:
             return  # 无卡片 UI 平台：浏览器已收文件即就绪
         deadline = time.monotonic() + timeout
+        last_fresh: list[str] = []
         while time.monotonic() < deadline:
             fresh = [t for t in await self._input_area_chip_texts() if t not in pre_existing]
-            # 每个期望文件都已出现新卡（按 stem 命中）且新卡全部脱离进行时才放行
-            found = all(any(stem in t for t in fresh) for stem in stems)
-            if found and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
+            last_fresh = fresh
+            busy = any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS)
+            # 文档卡带文件名，按 stem 命中判定；每个文件都出现新卡且全部脱离进行时才放行
+            named = all(any(stem in t for t in fresh) for stem in stems)
+            if named and not busy:
+                return
+            # 图片卡是缩略图（FileDisplay_imageContainer），innerText 为空、无文件名：
+            # 按计数对齐 + 无进行时文案判定（图片无解析链，新卡齐即完成）
+            if len(fresh) >= len(names) and not busy and all(t.strip() == "" for t in fresh):
                 return
             await _settle(self.page, 500)
+        fresh_html = ""
+        try:
+            fresh_html = str(
+                await self.page.evaluate(
+                    "(sel) => { const c=[...document.querySelectorAll(sel)].filter(e=>e.offsetParent); "
+                    "return c.length ? c[c.length-1].outerHTML.slice(0,1200) : '(无卡)'; }",
+                    self._UPLOAD_CHIP_SEL,
+                )
+                or ""
+            )
+        except Exception:
+            fresh_html = "(取 HTML 失败)"
         raise UploadError(
             f"平台 {self.p.key} 文件 {names!r} 未进入可发送状态"
-            "（等待超时：新附件卡未出现、未齐或仍在上传/解析中，旧附件不算）"
+            f"（等待超时：新附件卡未出现、未齐或仍在上传/解析中，旧附件不算；"
+            f"最后新卡文本：{last_fresh!r}；卡 HTML：{fresh_html}）"
         )
 
     async def _attach_file(self, *, name: str | list[str], set_files) -> None:
@@ -646,6 +672,35 @@ class AsyncWebDriver:
                     ) from e
 
         await self._attach_file(name=pathlib.Path(abs_path).name, set_files=_set)
+
+    async def upload_images(self, payloads: list[dict]) -> None:
+        """图片直传（原名、不改名）：走平台图片口（静态 input 或图片下标入口）。
+
+        payloads: [{name, mimeType, buffer}, ...]，名字后缀已在 MCP 阶段按平台
+        性质校验（upload_policy）。与文档直传共用同一 set_files 机制，只是选口不同。
+        """
+        if not payloads:
+            raise UploadError(f"平台 {self.p.key} 图片列表为空")
+
+        async def _set() -> None:
+            mode, target = await self._choose_upload_target(kind="image")
+            if mode == "static":
+                try:
+                    await target.set_input_files(payloads)  # type: ignore[arg-type]
+                except Exception as e:
+                    raise UploadError(f"平台 {self.p.key} 静态 file input 图片设置失败: {e}") from e
+            else:
+                try:
+                    async with self.page.expect_file_chooser(timeout=10000) as fc:
+                        await target.click(timeout=8000)
+                    chooser = await fc.value
+                    await chooser.set_files(payloads)  # type: ignore[arg-type]
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 图片选择未弹出（图片口选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
+                    ) from e
+
+        await self._attach_file(name=[p["name"] for p in payloads], set_files=_set)
 
     async def upload_payloads(self, payloads: list[dict]) -> None:
         """多文件内存直传（不落盘）：每个文件独立 FilePayload，平台原生多文件接收。

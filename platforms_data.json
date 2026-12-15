@@ -235,7 +235,19 @@
     "selector": "[class*='search-kits_search-range']",
     "item_selector": "[class*='meta-setting-item']:has-text('{value}')"
    }
-  }
+  },
+  "upload_doc_accept": [],
+  "upload_image_accept": [
+   ".png",
+   ".jpg",
+   ".jpeg",
+   ".webp",
+   ".gif",
+   ".bmp"
+  ],
+  "upload_image_box_index": null,
+  "upload_mixed_allowed": false,
+  "verification_note": "upload 性质（2026-12-15）：静态 input[type=file] accept=image/* 只吃图片；.py/.txt 文档直传不支持，MCP 阶段拦截。"
  },
  "sensetime": {
   "name": "商汤商量",
@@ -315,6 +327,25 @@
   "thinking_body_selector": "[class*=\"Thinking_body\" i]",
   "websearch_bar_selector": "[class*=\"websearch\" i]",
   "websearch_content_selector": "[class*=\"chatContentWebSearch\" i]",
-  "websearch_ref_selector": "[class*=\"reference-popover\"]"
+  "websearch_ref_selector": "[class*=\"reference-popover\"]",
+  "upload_doc_accept": [
+   ".pdf",
+   ".doc",
+   ".docx",
+   ".ppt",
+   ".pptx",
+   ".txt",
+   ".md",
+   ".epub",
+   ".mobi"
+  ],
+  "upload_image_accept": [
+   ".png",
+   ".jpg",
+   ".jpeg",
+   ".webp"
+  ],
+  "upload_image_box_index": 1,
+  "upload_mixed_allowed": false
  }
 }

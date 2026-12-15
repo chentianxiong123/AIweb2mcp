@@ -80,7 +80,28 @@ await chooser.set_files(abs_path)
 
 | 下标 | 用途 | accept |
 |---|---|---|
-| 0 | 文档（txt/pdf/doc/md 合并包必须走这里） | `.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi` |
+| 0 | 文档（txt/pdf/doc/md、源码改名直传必须走这里） | `.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi` |
 | 1 | 图片 | `.png,.jpg,.jpeg,.webp` |
 
-基类 `_choose_upload_target` 返回 `.first`，恰是文档入口；不要为了“试试图片”在文档轮里点第二次。需要图片时由图片专用路径单独选择下标 1，两类不得同轮混发。
+文档走下标 0，图片走下标 1（`Provider.upload_image_box_index=1`），两类不得同轮混发。
+
+## 图片上传（2026-12-15 落地）
+
+`webchat(images=[{name, b64}, ...])`：原名直传、不改名（图片口按后缀放行原后缀）。
+驱动 `upload_images()` 经 `_choose_upload_target(kind="image")` 选图片口；
+图片卡是缩略图（`FileDisplay_imageContainer`，innerText 为空、无解析链），
+就绪判定按新卡计数对齐 + 无进行时文案（与文档卡按文件名 stem 命中是两条分支）。
+实测：`red7734.png`（红字 RED-7734）→ 模型答 `RED-7734`，日志 `-> OK`。
+秘塔图片走静态 input（accept=image/*），同参数可用。
+
+## MCP 阶段拦截（平台性质）
+
+错误组合在开浏览器之前拒（`core/upload_policy.py` 唯一拦截口，性质唯一定义在
+`platforms_data.json`）：
+
+- 文档口白名单 `upload_doc_accept`：`files` 改名 `.txt` 后须 `.txt` 在内；
+  秘塔为空 → 文档直传在 MCP 阶段明确拦截（不再被前端静默吞）。
+- 图片白名单 `upload_image_accept`：`images` 逐个校验；图片塞 `files` 或文档走
+  `images` 都拦并指明正确参数。
+- 混发：文档+图片同轮按 `upload_mixed_allowed`（缺省 False）拦截。
+

@@ -166,7 +166,14 @@ def _bound_options(pool, token: str, platform: str):
 
 @mcp.tool()
 @mcp_error_contract
-async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", files: list[dict] | None = None) -> str:
+async def webchat(
+    prompt: str,
+    ctx: Context,
+    token: str = "",
+    file: str = "",
+    files: list[dict] | None = None,
+    images: list[dict] | None = None,
+) -> str:
     """向选定好的上游 AI 提问（传同一个 token 延续上下文）。
 
     Args:
@@ -181,7 +188,13 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
               原名追加 `.txt` 后上传（`core__login.py.txt`）——平台按后缀放行 .txt，
               原后缀保留在名中，路径不丢；**客户端读文件 + b64encode（纯代码，零 LLM
               token）**，服务端只收内容、内存直传不落盘用完即毁——下游完全不感知
-              改名/白名单。语言不限（文本源码）。与 file 互斥：传了 files 就忽略 file。
+              改名/白名单。语言不限（文本源码）。与 file/images 互斥：传了 files 就忽略 file。含 .txt
+              文档口不支持的平台（如 metaso 只吃图片）会在 MCP 阶段直接拦截报错。
+        images: 可选图片列表，每个元素 {"name": "x.png", "b64": "<base64图片bytes>"}。
+              **原名直传不改名**（平台图片口收 .png/.jpg/.jpeg/.webp 等，后缀须在平台
+              图片白名单内）；服务端按后缀给 mimeType，内存直传不落盘。与 documents 同轮
+              混发默认禁止（平台 upload_mixed_allowed=False 时，商汤双入口实测串味），
+              混发在 MCP 阶段拦截。客户端读文件 + b64encode（纯代码）。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -191,6 +204,16 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
 
     from core.scheduler import scheduler
     from core.sessions import pool
+    from core.upload_policy import image_payloads, reject_message, validate_uploads
+
+    platform0, _m = pool.binding(token)
+    if platform0 and (file or files or images):
+        provider = load_providers().get(platform0)
+        if provider is None:
+            return reject_message(platform0, f"平台 {platform0} 未在 platforms_data.json 配置上传性质，无法校验上传")
+        why = validate_uploads(platform0, provider, file=file, files=files, images=images)
+        if why:
+            return reject_message(platform0, why)
 
     # ---- 多文件直传：下游传内容 → 服务端逐个校验改名 → 内存 FilePayload 列表直传 ----
     bundler = None
@@ -200,6 +223,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
 
         bundler = stage_from_dicts(files)
         file_payloads = bundler.payloads()
+    image_list = image_payloads(images) if images else None
 
     platform, model = pool.binding(token)
     if not platform:
@@ -232,6 +256,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
             timeout=get_timeout(),
             file=file,
             file_payloads=file_payloads,
+            image_payloads=image_list,
         )
     finally:
         # 打包内容用完即毁：内存区清空（不落盘，无临时文件需删）

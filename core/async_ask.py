@@ -61,6 +61,7 @@ async def ask_llm_async(
     file: str = "",
     file_payload: dict | None = None,
     file_payloads: list[dict] | None = None,
+    image_payloads: list[dict] | None = None,
 ) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
@@ -73,6 +74,8 @@ async def ask_llm_async(
     file_payloads 为可选**多文件直传** [{"name","mimeType","buffer"}, ...]（每个文件
     独立上传，平台原生多文件接收）；优先级高于 file_payload/file，三者互斥以
     file_payloads > file_payload > file 顺序取第一个非空。
+    image_payloads 为可选**图片直传**（原名、不改名，走图片口）；与文档同轮时平台性质
+    已在 MCP 阶段拦截（upload_mixed_allowed），到这里的组合是合法的。
     返回 {"answer", "conversation_id", "platform"}。
 
     **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
@@ -134,7 +137,10 @@ async def ask_llm_async(
                 # set_options 自身状态感知+验证：已是目标态不点、需要才点，幂等安全。
                 await drv.set_options(options)
                 # 可选文件：提问前上传到平台输入区（平台白名单限制，失败明确报错）
-                if file_payloads:
+                if image_payloads:
+                    # 图片直传（不落盘、原名）：平台图片口接收（商汤第 1 入口）
+                    await drv.upload_images(image_payloads)
+                elif file_payloads:
                     # 多文件直传（不落盘）：平台原生多文件接收，逐个解析
                     await drv.upload_payloads(file_payloads)
                 elif file_payload:
