@@ -50,6 +50,9 @@ class Provider:
     logged_in_selector: str = ""
     logged_out_selector: str = ""
     answer_selector: str = ""
+    # 用户消息区选择器（observer 发送确认：本轮 prompt 落库后才允许判完成）。
+    # 配了走精确匹配，未配走消息区包含兜底（见 async_driver observer）。
+    user_message_selector: str = ""
     # ── 能力选择：严格按维度分类（见 docs/platform-models-paradigm.md）──
     # 模型（model）= 唯一互斥维度：主体能力档，同一时刻只有一个生效。
     #   如秘塔 简洁/深入/深度研究；商汤 SenseNova-V6.5-Pro/-Video-Beta（视频能力是模型本身）。

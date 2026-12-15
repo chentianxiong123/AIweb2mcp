@@ -5,6 +5,12 @@
 （upload_doc_accept / upload_image_accept / upload_image_box_index /
 upload_mixed_allowed），本模块是唯一拦截口：
 
+平台上传能力现状（2026-12-15 实测，配置为唯一来源）：
+- sensetime：文档口+图片口双入口，混发禁止（实测串味）。
+- metaso：**文档与图片均禁用**——文档口本就为空；图片会话页无入口、
+  首页隐藏 input 靠相机按钮定位不稳定（截图/DOM 实证）。
+  解禁条件：会话页出现稳定图片入口后，先配选择器再放开白名单。
+
 - 文档类（`file` 单文件 / `files` 直传改名后）：后缀必须 ∈ upload_doc_accept。
   源码直传改名后恒为 .txt，故只需平台文档口含 .txt 即放行（秘塔无文档口 →
   MCP 阶段明确拦截，不再等平台前端吞文件）。
@@ -93,7 +99,10 @@ def validate_uploads(
 
     if images:
         if not img_accept:
-            return f"平台 {platform} 无图片口（upload_image_accept 为空），不支持传图片。"
+            return (
+                f"平台 {platform} 图片上传已禁用（upload_image_accept 为空），不支持传图片。"
+                "解禁见 platforms_data.json verification_note。"
+            )
         bad = [it.get("name", "") for it in images if _suffix(it.get("name", "")) not in img_accept]
         if bad:
             acc = "、".join(sorted(img_accept))

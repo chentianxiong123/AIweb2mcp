@@ -77,15 +77,18 @@ def test_metaso_file_txt_rejected():
     assert why  # 无文档口，.txt 不在 doc accept（空）
 
 
-def test_metaso_image_ok():
+def test_metaso_image_disabled():
+    # 秘塔图片已禁用（2026-12-15 实测无稳定入口）：白名单为空 → 一律拦截
     p = _PROVS["metaso"]
-    assert validate_uploads("metaso", p, images=[{"name": "x.jpg", "b64": _b64(b"x")}]) == ""
+    why = validate_uploads("metaso", p, images=[{"name": "x.jpg", "b64": _b64(b"x")}])
+    assert "已禁用" in why
 
 
 def test_metaso_doc_suffix_in_images_rejected():
+    # 文档后缀走 images：图片禁用同样先拦（禁用优先于后缀判定）
     p = _PROVS["metaso"]
     why = validate_uploads("metaso", p, images=[{"name": "a.txt", "b64": _b64(b"x")}])
-    assert "files" in why
+    assert why  # 已禁用拦截
 
 
 def test_no_upload_ok():

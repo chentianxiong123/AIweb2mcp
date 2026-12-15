@@ -963,7 +963,8 @@ class AsyncWebDriver:
             captcha_css,
             captcha_texts,
             self._normalize(prompt),
-            getattr(self, "_OBSERVER_USER_SEL", ""),
+            # 发送确认用户区：配置优先（user_message_selector），子类常量兜底（商汤）
+            self.p.user_message_selector or getattr(self, "_OBSERVER_USER_SEL", ""),
         ]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve
