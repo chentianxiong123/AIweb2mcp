@@ -23,7 +23,9 @@
   "conversation_url_fmt": "{base}/{id}",
   "logged_in_selector": "img[src*=\"avatar\" i]",
   "logged_out_selector": "text=登录",
-  "answer_selector": ""
+  "answer_selector": "",
+  "user_message_selector": "[class*=\"rounded-g-send-msg-bubble\"]",
+  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 rounded-g-send-msg-bubble；输入 [contenteditable]。未发测试问、未测上传/模型切换；conversation_url_fmt={base}/{id} 与 pattern /chat/(\\d+) 待发问后复核。"
  },
  "deepseek": {
   "name": "DeepSeek",
@@ -49,7 +51,9 @@
   "conversation_url_fmt": "{base}/a/chat/s/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": ""
+  "answer_selector": "",
+  "user_message_selector": "[class*=\"ds-collapsible-text\"]",
+  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 DIV.ds-collapsible-text（内含 span 文本），消息区 ds-virtual-list-visible-items。未发测试问、未测上传/模型切换。"
  },
  "kimi": {
   "name": "Kimi",
@@ -76,7 +80,8 @@
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": ""
+  "answer_selector": "",
+  "verification_note": "未验证（2026-12-15 探针：页面证书错误 ERR_ECH_FALLBACK_CERTIFICATE_INVALID，DOM 未摸）——user_message_selector 等待登录态下只读实测后回填。"
  },
  "qwen": {
   "name": "通义千问",
@@ -103,7 +108,8 @@
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": ""
+  "answer_selector": "",
+  "verification_note": "未验证（2026-12-15 登录态在，但首页最近对话区无可点历史条目）——有历史会话后只读补探 user_message_selector。"
  },
  "zhipu": {
   "name": "智谱清言",
@@ -130,7 +136,8 @@
   "logged_in_selector": "[class*=\"sidebar-avatar\"]",
   "logged_out_selector": "",
   "answer_selector": "",
-  "last_message_only": true
+  "last_message_only": true,
+  "verification_note": "未验证（2026-12-15：项目 profile 内未登录，页面有登录按钮）——登录后只读历史会话补探 user_message_selector。"
  },
  "yuanbao": {
   "name": "腾讯元宝",
@@ -156,7 +163,9 @@
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "[class*=\"nick-info-name\"]:has-text(\"未登录\")",
-  "answer_selector": ""
+  "answer_selector": "",
+  "user_message_selector": "[class*=\"agent-chat__bubble--human\"]",
+  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 agent-chat__bubble--human（human 标记区分 user/ai）；输入 [contenteditable]。未发测试问、未测上传/模型切换。"
  },
  "metaso": {
   "name": "秘塔AI搜索",
@@ -343,5 +352,37 @@
   "upload_image_box_index": 1,
   "upload_mixed_allowed": false,
   "user_message_selector": "[class*=\"PopUser_question-text\"]"
+ },
+ "wenxin": {
+  "name": "文心助手",
+  "url": "https://wenxin.baidu.com/",
+  "desc": "",
+  "input_selector": "#chat-textarea",
+  "pick_largest_input": false,
+  "open_new_chat": true,
+  "new_chat_button_text": "新对话",
+  "new_chat_shortcut": "",
+  "send_selector": "",
+  "message_list_selector": "[class*=\"cosd-markdown\"]",
+  "exclude_selectors": [],
+  "generating_selector": "[class*=\"cosd-markdown-loading\"]",
+  "anchor_normalize": true,
+  "answer_max_len": 6000,
+  "fallback_stable_rounds": 0,
+  "headless": null,
+  "ready_selector": "#chat-textarea",
+  "conversation_id_pattern": "/search/(\\d+)",
+  "conversation_url_fmt": "{base}/search/{id}",
+  "logged_in_selector": "",
+  "logged_out_selector": "text=登录",
+  "answer_selector": "[class*=\"marklang-paragraph\"]",
+  "last_message_only": true,
+  "user_message_selector": "[class*=\"cs-question-pure-text\"]",
+  "verification_note": "2026-12-15 只读已有会话实测（search/<数字id>，URL 型）：输入 #chat-textarea，回答 P.marklang-paragraph，用户气泡 cs-question-pure-text；生成信号 cosd-markdown-loading。未单独发测试问验证发送按钮（Enter 已实测发送成功）；上传/模型切换未探。",
+  "upload_box_selector": null,
+  "upload_doc_accept": [],
+  "upload_image_accept": [],
+  "upload_image_box_index": null,
+  "upload_mixed_allowed": false
  }
 }

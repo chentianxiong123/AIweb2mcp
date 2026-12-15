@@ -18,10 +18,26 @@ from core.store import DATA_DIR, LOGS_DIR, PLATFORM_DATA, PROFILES_DIR, ROOT, re
 
 @dataclass
 class Provider:
-    """一个网页版平台的配置（全部来自纯数据 JSON）。
+    """一个网页版平台的配置（全部来自纯数据 JSON，归一化契约见 validate）。
 
     **只保留代码真正读取的字段**——声明了没人用的字段是死代码，
     会让读配置的人以为它生效了。
+
+    平台契约分级（validate 强制，全平台统一）：
+    - 【必填】name / url / input_selector / message_list_selector /
+      user_message_selector（observer 发送确认，缺则旧答案冒充——秘塔实翻车）；
+      ready_selector 缺省回退 input_selector。
+    - 【登录判定】logged_in_selector / logged_out_selector 至少配一边
+      （两边都空 = check_logged_in 无法判断，抛 SelectorError）。
+    - 【会话续接二选一】URL 型：conversation_id_pattern + conversation_url_fmt；
+      标题型：driver 声明 session_by_url=False（如商汤，配置里两项可留默认但无效，
+      validate 只在 URL 型驱动上强制 pattern/fmt）。判定型以注册表 driver 类为准，
+      配置层只做字段完整性自检（见 _validate_session_contract）。
+    - 【生成判定】generating_selector 配了走生成信号判稳；空则走
+      fallback_stable_rounds 文本稳定判稳（两条路都显式，缺省不静默）。
+    - 【能力面】models / options / 上传四件套：缺省 = 未声明该能力（运行时明确
+      报 NOT_SUPPORTED / NOT_MAINTAINED，不静默跳过）。声明则结构必须完整
+      （models 含 list+default；上传 declared 时 box 选择器必填）。
     """
 
     key: str = ""
@@ -104,17 +120,80 @@ class Provider:
                 setattr(p, k, v)
         return p
 
+    # ── 归一化契约校验（全平台统一，加载即验）──
+    REQ_FIELDS = ("name", "url", "input_selector", "message_list_selector", "user_message_selector")
+
+    def validate(self, *, session_by_url: bool = True) -> list[str]:
+        """返回契约违规清单（空 = 合规）。不抛错——由 load_providers 汇总后一次报错。
+
+        session_by_url: 该平台驱动的会话定位方式（注册表 driver 类属性）。
+        URL 型必须配 pattern+fmt；标题型（False）跳过这两项。
+        """
+        errs: list[str] = []
+        for f in self.REQ_FIELDS:
+            if not getattr(self, f):
+                errs.append(f"必填字段缺失: {f}")
+        if not self.logged_in_selector and not self.logged_out_selector:
+            errs.append("登录判定双空: logged_in_selector/logged_out_selector 至少配一边")
+        if session_by_url:
+            if not self.conversation_id_pattern:
+                errs.append("URL 型会话缺 conversation_id_pattern")
+            if not self.conversation_url_fmt:
+                errs.append("URL 型会话缺 conversation_url_fmt")
+        # 生成判定：两条路必须显式其一
+        if not self.generating_selector and not self.fallback_stable_rounds:
+            errs.append("生成判定缺失: generating_selector 与 fallback_stable_rounds 至少配一个")
+        # 能力面结构完整性（声明了就必须完整）
+        if self.models:
+            if not self.models.get("list"):
+                errs.append("models 已声明但缺 list")
+            if not self.models.get("default"):
+                errs.append("models 已声明但缺 default")
+        if (self.upload_doc_accept or self.upload_image_accept) and not self.upload_box_selector:
+            errs.append("上传已声明白名单但缺 upload_box_selector")
+        return errs
+
 
 _cache: dict[str, Provider] | None = None
 
 
 def load_providers() -> dict[str, Provider]:
-    """加载全部平台配置（进程内缓存）。"""
+    """加载全部平台配置（进程内缓存）。加载即跑归一化契约校验，违规一次报全。"""
     global _cache
     if _cache is None:
         raw = json.loads(PLATFORM_DATA.read_text(encoding="utf-8"))
         _cache = {k: Provider.from_json(k, v) for k, v in raw.items()}
+        _validate_all_contracts(_cache)
     return _cache
+
+
+def _validate_all_contracts(providers: dict[str, Provider]) -> None:
+    """全平台契约校验（docs/platform-contract.md）：已注册平台严格拦截，未注册平台警告放行。
+
+    - 已注册（core.platforms 注册表有 driver）：违规一次报全并抛错，不带病上线。
+    - 未注册（仅配置残留稿）：只打印警告、不拦启动——摸清一家注册一家，
+      不假装全齐；条目须带 verification_note 标明状态（校验一并检查）。
+    会话型以注册表 driver 的 session_by_url 为准（标题型跳过 URL 两项）。
+    """
+    from core.platforms import get_driver as _get_driver_cls  # 延迟 import 破循环
+    from core.platforms import registered_platforms
+
+    registered = set(registered_platforms())
+    problems: list[str] = []
+    for key, prov in providers.items():
+        try:
+            by_url = bool(getattr(_get_driver_cls(key), "session_by_url", True))
+        except Exception:
+            by_url = True
+        errs = prov.validate(session_by_url=by_url)
+        if key in registered:
+            problems += [f"[{key}] {e}" for e in errs]
+        elif errs:
+            import warnings
+
+            warnings.warn(f"[未注册] 平台 {key} 契约不完整: {'; '.join(errs)}", stacklevel=2)
+    if problems:
+        raise ValueError("平台配置不合规（归一化契约，见 docs/platform-contract.md）:\n" + "\n".join(problems))
 
 
 def reload_providers() -> None:

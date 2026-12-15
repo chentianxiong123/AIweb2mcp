@@ -49,12 +49,37 @@ from core.lock import ProfileLock
 
 def test_load_providers():
     ps = load_providers()
-    assert len(ps) == 8
+    assert len(ps) == 9
     assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "zhipu", "yuanbao",
-                       "metaso", "sensetime"}
+                       "metaso", "sensetime", "wenxin"}
     for key, p in ps.items():
         assert p.url.startswith("http"), f"{key} url"
         assert p.name, f"{key} name"
+
+
+def test_provider_contract_validate():
+    """归一化契约（docs/platform-contract.md）：合规为空、缺必填报警、会话分型。"""
+    from core.config import Provider
+
+    ok = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
+                  message_list_selector="[class*=msg]", user_message_selector="[class*=q]",
+                  logged_out_selector="text=登录",
+                  conversation_id_pattern=r"/chat/(\d+)", conversation_url_fmt="{base}/chat/{id}",
+                  generating_selector="[class*=loading]")
+    assert ok.validate(session_by_url=True) == []
+    # 缺 observer 发送确认选择器 → 必报（秘塔事故规则）
+    bad = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
+                   message_list_selector="[class*=msg]", logged_out_selector="text=登录",
+                   conversation_id_pattern=r"/chat/(\d+)", conversation_url_fmt="{base}/chat/{id}",
+                   generating_selector="[class*=loading]")
+    assert any("user_message_selector" in e for e in bad.validate())
+    # 标题型会话跳过 URL 两项
+    assert ok.validate(session_by_url=False) == []
+    # 登录双空必报
+    no_login = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
+                        message_list_selector="[class*=msg]", user_message_selector="[class*=q]",
+                        generating_selector="[class*=loading]")
+    assert any("登录" in e for e in no_login.validate(session_by_url=False))
 
 
 def test_provider_fields():
