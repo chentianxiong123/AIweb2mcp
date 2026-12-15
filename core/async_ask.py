@@ -60,6 +60,7 @@ async def ask_llm_async(
     timeout: float = 90.0,
     file: str = "",
     file_payload: dict | None = None,
+    file_payloads: list[dict] | None = None,
 ) -> dict:
     """向网页版大模型提问（async，平台锁串行，跨平台可并发）。
 
@@ -69,6 +70,9 @@ async def ask_llm_async(
     文件类型受平台白名单限制（不在白名单会明确报 UploadError）。
     file_payload 为可选**内存上传** {"name", "buffer", "mime"}（不落盘，Playwright
     FilePayload），与 file 互斥：传了 file_payload 就用内存上传（源码打包场景）。
+    file_payloads 为可选**多文件直传** [{"name","mimeType","buffer"}, ...]（每个文件
+    独立上传，平台原生多文件接收）；优先级高于 file_payload/file，三者互斥以
+    file_payloads > file_payload > file 顺序取第一个非空。
     返回 {"answer", "conversation_id", "platform"}。
 
     **没有本地缓存**：每次都真实访问上游，账 = 上游真实消耗。
@@ -130,7 +134,10 @@ async def ask_llm_async(
                 # set_options 自身状态感知+验证：已是目标态不点、需要才点，幂等安全。
                 await drv.set_options(options)
                 # 可选文件：提问前上传到平台输入区（平台白名单限制，失败明确报错）
-                if file_payload:
+                if file_payloads:
+                    # 多文件直传（不落盘）：平台原生多文件接收，逐个解析
+                    await drv.upload_payloads(file_payloads)
+                elif file_payload:
                     # 内存上传（不落盘）：Playwright 原生接受 FilePayload {name,mimeType,buffer}
                     await drv.upload_payload(
                         file_payload["name"], file_payload["buffer"], file_payload.get("mime", "text/plain")

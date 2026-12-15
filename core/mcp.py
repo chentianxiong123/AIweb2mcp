@@ -175,13 +175,13 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
         file: 可选本地文件路径（如 /path/x.txt / x.pdf），提问前上传到平台输入区。
               文件类型受平台白名单限制（不在白名单明确报 UploadError）；
               代码文件（.py/.ts）多数平台不在白名单，建议读内容塞进 prompt。
-        files: 可选源码文件列表（**服务端合并成一个 txt 再上传**），
+        files: 可选多文件列表（**逐个文件直传**，不合并），
               每个元素 {"name": "相对路径.py", "b64": "<base64内容>"}。
-              **name 是相对路径**（如 `core/login.py`，合并头显示 `===== core/login.py =====`）；
-              **客户端读文件 + b64encode（纯代码，零 LLM token）**，服务端只收内容。
-              服务端把多个文件合并成一个带 `===== 路径 =====` 头的 txt，内存直传（不落盘）
-              上传给平台，用完销毁——下游完全不感知打包/白名单。语言不限（文本源码）。
-              与 file 互斥：传了 files 就忽略 file。
+              **name 是相对路径**（如 `core/login.py`），服务端把 `/` 编码为 `__`、
+              原名追加 `.txt` 后上传（`core__login.py.txt`）——平台按后缀放行 .txt，
+              原后缀保留在名中，路径不丢；**客户端读文件 + b64encode（纯代码，零 LLM
+              token）**，服务端只收内容、内存直传不落盘用完即毁——下游完全不感知
+              改名/白名单。语言不限（文本源码）。与 file 互斥：传了 files 就忽略 file。
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
@@ -192,15 +192,14 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
     from core.scheduler import scheduler
     from core.sessions import pool
 
-    # ---- 源码打包：下游传内容 → 服务端合并成一个 txt（**不落盘**，内存 FilePayload 直传）----
+    # ---- 多文件直传：下游传内容 → 服务端逐个校验改名 → 内存 FilePayload 列表直传 ----
     bundler = None
-    file_payload = None
+    file_payloads = None
     if files:
         from core.bundler import stage_from_dicts
 
         bundler = stage_from_dicts(files)
-        # 合并成内存 bytes，直接作为 Playwright FilePayload（不落盘、无需临时文件）
-        file_payload = {"name": "bundle.txt", "mime": "text/plain", "buffer": bundler.merge().encode("utf-8")}
+        file_payloads = bundler.payloads()
 
     platform, model = pool.binding(token)
     if not platform:
@@ -232,7 +231,7 @@ async def webchat(prompt: str, ctx: Context, token: str = "", file: str = "", fi
             options=opts,
             timeout=get_timeout(),
             file=file,
-            file_payload=file_payload,
+            file_payloads=file_payloads,
         )
     finally:
         # 打包内容用完即毁：内存区清空（不落盘，无临时文件需删）

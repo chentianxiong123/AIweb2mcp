@@ -99,7 +99,7 @@ wait_answer     2.09s     0.06s（事件驱动）
 - 输入区有两个 `textarea`：主框 placeholder=`请输入你想商量的问题`，次框为空格。输入区附件必须以主框为锚点向上找共同祖先；历史消息里的附件卡在 `PopUser_file-wrap`，与待发卡同名时全页扫必然误判。
 
 ### 上传入口（两个 uploadBox 分开，绝不同时）
-- 第 0 个 = 文档入口：`accept=.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi`，`multiple=True`。代码文件必须先合并成 txt 再走这里。
+- 第 0 个 = 文档入口：`accept=.pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi`，`multiple=True`。代码文件改名追加 `.txt`（`login.py`→`login.py.txt`，路径 `/` 编码 `__`）后逐个直传，不必合并（2026-12-15 实测：三文件同名异目录均完整读到）。
 - 第 1 个 = 图片入口：`accept=.png,.jpg,.jpeg,.webp`。只传图片时用它；与文档同轮混用必然串味，禁止。
 - 无静态 `input[type=file]`，点击后才动态创建并弹出系统 chooser。必须真实 `locator.click()` + `expect_file_chooser`，JS 点击无效。
 - 待发卡在 `QuestionInput_v2_fileContainer`，带 `FileDisplay_close` 关闭 svg，点掉即消失且不丢会话。历史卡没有关闭按钮。
@@ -118,7 +118,9 @@ wait_answer     2.09s     0.06s（事件驱动）
 - author 节点稳定计数必须在 prompt 已见过且生成信号出现过之后才允许判 done；否则拿历史答案冒充本轮。
 
 ### MCP 路径
-`handshake(platform=sensetime)` 冻结快照 → `webchat(token)` 首问建会话（cid=首问全文）→ 同 token 续接。已在 `test2-c9a87cdc` 上实测：首轮多文件聚合抄出 alpha/beta/story 三段，次轮纯文本续接抄回 story 首句，两轮日志均 `-> OK`。
+`handshake(platform=sensetime)` 冻结快照 → `webchat(token)` 首问建会话（cid=首问全文）→ 同 token 续接。已在 `test2-c9a87cdc` 上实测：首轮多文件聚合抄出 alpha/beta/story 三段，次轮纯文本续接抄回 story 首句；
+2026-12-15 起 files 改走**多文件直传**（改名 .txt）：aaa/utils.py、bbb/utils.py、guide/story.txt 三文件
+原生多传，模型逐个抄回 CODEWORD_DIRECT_* 三码字，日志 `-> OK`——保真不输聚合且平台逐个解析。
 
 ### 老 test 会话为何答非所问
 同一个 `test` 会话已堆满历史附件卡（local_test/bundle/aiweb2mcp_bundle_sample 等）。新附件完成、prompt 也进了会话，模型仍答历史附件的泛化总结。根因是模型吃了旧上下文，不是上传没进会话。验证必须用干净会话。

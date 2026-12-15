@@ -1,8 +1,12 @@
-# 源码打包成 txt（服务端合并，下游屏蔽）
+# 多文件直传（改名 .txt，下游屏蔽）
 
 > 2026-12 | `core/bundler.py` | `webchat(files=[...])`
 
-下游 agent 想让人工分析它引用的源码，但**网页平台只吃 `.txt`/`.pdf`/`.doc`，不吃 `.py`/`.ts`**。本模块让下游**只传文件内容**，服务端合并成一个 txt 上传——下游完全不感知打包/白名单/平台限制。
+下游 agent 想让人工分析它引用的源码，但**网页平台只吃 `.txt`/`.pdf`/`.doc`，不吃 `.py`/`.ts`**（只按后缀放行）。
+本模块让下游**只传文件内容**，服务端把每个文件**独立直传**、原名追加 `.txt` 后缀——下游完全不感知白名单/平台限制。
+已实测商汤（`test2-c9a87cdc`）：aaa/utils.py、bbb/utils.py（同名不同目录）、guide/story.txt 三文件
+改名直传后模型逐个抄回 CODEWORD，路径编码避免同名撞名。
+
 
 ## 下游用法（只需一个 MCP 调用）
 
@@ -28,19 +32,19 @@ files=[{name, b64}, ...]
    │
    ├─ 1. 内存区暂存（core/bundler.Bundler._staged，不落盘）
    ├─ 2. base64 解码 + 校验（目录穿越/重复名/超限 → BundlerError）
-   ├─ 3. 合并成一个 txt：===== 相对/路径 ===== 头 + 内容
-   ├─ 4. 编码成 bytes → Playwright **FilePayload** {name, mimeType, buffer}（内存，不落盘）
-   ├─ 5. upload_payload() → 上传给平台 → 发 prompt → 拿回答
+   ├─ 3. 逐个改名直传：相对路径 `/`→`__`、原名追加 `.txt`（core/login.py→core__login.py.txt）
+   ├─ 4. 编码成 bytes → Playwright **FilePayload 列表** [{name, mimeType, buffer}, ...]（内存，不落盘）
+   ├─ 5. upload_payloads() → 平台原生多文件接收（商汤文档口 multiple=True）→ 发 prompt → 拿回答
    └─ 6. finally：destroy()（清空内存区；无临时文件需删）
 ```
 
 **不落盘为什么可行**：Playwright 的 `set_files`/`set_input_files` **原生接受 FilePayload**
 `{name, mimeType, buffer}`（bytes），所以完全不需要临时文件——buffer 直接进浏览器。
-已实测商汤（file chooser 模式）走 `chooser.set_files(FilePayload)` 成功，跑前跑后
+已实测商汤（file chooser 模式）走 `chooser.set_files(FilePayload 列表)` 成功，跑前跑后
 `/tmp` 零残留。
 
-> 备用回退：`Bundler.write_temp()` 仍保留（合并结果临时落盘给 Playwright），
-> 万一某平台 FilePayload 不被接受可回退路径模式；但**主路径是不落盘**。
+> 回退：合并成单个 txt 的 `Bundler.merge()` 仍保留（旧聚合路径），万一某平台不支持
+> 多文件 multiple 可切回单文件聚合；主路径是直传。
 
 ## 失败语义（明确报错，不静默）
 
@@ -57,7 +61,7 @@ files=[{name, b64}, ...]
 ## 边界
 
 - **base64 膨胀 33%**：1MB 源码 → 1.33MB 字符串。单文件建议 < 2MB、总量 < 5MB（MCP streamable HTTP 请求体约束）
-- **只收文本**：不做二进制过滤（按内容合并）；下游传什么合并什么，平台白名单兜底（非白名单 → `UPLOAD_FAILED`）
+- **只收文本**：不做二进制判定，文本加 UTF-8 BOM 防解析乱码、二进制原样；下游传什么传什么，平台白名单兜底（非白名单 → `UPLOAD_FAILED`）
 - **销毁保证**：`destroy()` 在 `finally` 调用（幂等），异常也不留临时文件/内存残余
 
 ## 测试

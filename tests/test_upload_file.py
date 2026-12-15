@@ -270,6 +270,79 @@ def test_upload_payload_chooser() -> None:
     asyncio.run(_test_payload_chooser_impl())
 
 
+# ---------------------------------------------------------------- 多文件直传（upload_payloads）
+
+async def _test_payloads_chooser_impl() -> None:
+    """chooser 模式 + 多 FilePayload：chooser.set_files 收到列表（平台原生多文件）。"""
+    page, locs = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=0)
+    prov = _provider()
+    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
+    chooser = AsyncMock()
+    chooser.set_files = AsyncMock()
+
+    class _FC:
+        def __init__(self):
+            self._val = chooser
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        @property
+        async def value(self):
+            return self._val
+
+    page.expect_file_chooser = MagicMock(return_value=_FC())
+    drv = AsyncWebDriver(page, prov)
+    payloads = [
+        {"name": "core__login.py.txt", "mimeType": "text/plain", "buffer": b"a"},
+        {"name": "web__index.ts.txt", "mimeType": "text/plain", "buffer": b"b"},
+    ]
+    await drv.upload_payloads(payloads)
+    chooser.set_files.assert_awaited_once_with(payloads)
+
+
+def test_upload_payloads_chooser() -> None:
+    import asyncio
+
+    asyncio.run(_test_payloads_chooser_impl())
+
+
+async def _test_payloads_static_impl() -> None:
+    page, locs = _fake_page()
+    page.locator('input[type="file"]').count = AsyncMock(return_value=1)
+    prov = _provider()
+    drv = AsyncWebDriver(page, prov)
+    payloads = [
+        {"name": "a__x.py.txt", "mimeType": "text/plain", "buffer": b"a"},
+        {"name": "b__x.py.txt", "mimeType": "text/plain", "buffer": b"b"},
+    ]
+    await drv.upload_payloads(payloads)
+    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once_with(payloads)
+
+
+def test_upload_payloads_static() -> None:
+    import asyncio
+
+    asyncio.run(_test_payloads_static_impl())
+
+
+async def _test_payloads_empty_impl() -> None:
+    page, _ = _fake_page()
+    drv = AsyncWebDriver(page, _provider())
+    with pytest.raises(UploadError):
+        await drv.upload_payloads([])
+
+
+def test_upload_payloads_empty_raises() -> None:
+    import asyncio
+
+    asyncio.run(_test_payloads_empty_impl())
+
+
 # ---------------------------------------------------------------- 统一附件状态机
 
 async def _test_wait_ready_ignores_history_cards_impl() -> None:

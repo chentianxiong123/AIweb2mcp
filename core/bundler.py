@@ -1,16 +1,20 @@
-"""源码打包（内存区 + 合并 + 临时落盘 + 销毁）。
+"""多文件直传暂存：校验 + 改名（原名追加 .txt）为平台白名单可吞的名字。
 
-下游 agent 通过 MCP 传文件**内容**（base64），服务端在内存区暂存、合并成一个
-txt、临时落盘给 Playwright（set_files 只接受真实路径）、上传后立刻销毁。
+下游 agent 通过 MCP 传文件**内容**（base64），服务端在内存区暂存、逐个校验后
+构造 Playwright FilePayload 列表，平台以原生多文件上传接收（不合并）。
 
-**为什么内存区**：下游传的是内容（不依赖同机路径），服务端合并时不落盘；
-但 Playwright 的 `set_files`/`set_input_files` 只接受真实文件路径，所以合并后
-必须**临时落盘一个 txt**（tempfile），上传完 `unlink`。最后一步躲不掉。
+**为什么不合并**：平台文档口一般 multiple=True 且按后缀放行（商汤 accept 含
+.txt）；代码文件进不了白名单只是后缀问题，内容本就是纯文本——原名追加 `.txt`
+（`login.py` → `login.py.txt`）即可直传，平台逐个解析，正文保真待真机验收。
+路径信息靠编码进文件名保留：`core/login.py` → `core__login.py.txt`。
+
+**为什么内存区**：下游传的是内容（不依赖同机路径），服务端只收内容不落盘；
+Playwright 原生接受 FilePayload `{name, mimeType, buffer}`，无需临时文件。
 
 边界（见 docs/bundler.md）：
-- 只收文本源码（语言不限，按内容合并，不做二进制判定外的过滤）
-- 单文件/总量超限 → 明确抛 BundlerError（不静默截断）
-- 用完销毁：临时文件 unlink + 内存区清空（finally 保证）
+- 只收文本源码（语言不限，按内容转交，不做二进制判定外的过滤）
+- 单文件/总量/数量超限 → 明确抛 BundlerError（不静默截断）
+- 用完销毁：内存区清空（finally 保证）
 """
 
 from __future__ import annotations
@@ -29,13 +33,31 @@ DEFAULT_MAX_FILE_MB = 2.0
 DEFAULT_MAX_TOTAL_MB = 25.0
 # 文件数量上限（平台单次上传 50 个文档，这里更保守）
 DEFAULT_MAX_FILES = 50
-# 安全分隔头，避免内容里出现歧义
-_HEADER = "===== {name} ====="
+# utf-8 BOM：商汤解析器按错误编码猜测导致中文乱码（实测），BOM 是明确的
+# utf-8 信号。只加在可 utf-8 解码的文本内容前（二进制原样不动）。
+_BOM = b"\xef\xbb\xbf"
+
+
+def _with_bom(data: bytes) -> bytes:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data
+    return data if data.startswith(_BOM) else _BOM + data
+
+
+def upload_name(rel_path: str) -> str:
+    """相对路径 → 上传文件名：`/` 编码为 `__`，原名追加 `.txt`。
+
+    `core/login.py` → `core__login.py.txt`。basename 不够（同名不同目录会撞），
+    故全路径编码；原后缀保留在中间，语言/类型信息不丢。
+    """
+    return rel_path.replace("/", "__") + ".txt"
 
 
 @dataclass
 class Bundler:
-    """内存区：暂存下游传来的文件内容，合并成一个 txt 并临时落盘。"""
+    """内存区：暂存下游传来的文件内容，校验后逐个构造直传 FilePayload。"""
 
     max_file_mb: float = DEFAULT_MAX_FILE_MB
     max_total_mb: float = DEFAULT_MAX_TOTAL_MB
@@ -75,18 +97,42 @@ class Bundler:
         if size > self.max_file_mb * 1024 * 1024:
             raise BundlerError(f"文件 {name!r} 超过单文件上限 （{size} 字节 > {self.max_file_mb:.0f}MB）")
 
-    def merge(self) -> str:
-        """把内存区合并成一个 txt（带 `===== 路径 =====` 头）。"""
-        if not self._staged:
-            raise BundlerError("没有文件可打包")
-        total = sum(len(d) for d in self._staged.values())
+    def _check_limits(self) -> None:
+        """文件数/总量上限（payloads 与 merge 共用）。"""
         if len(self._staged) > self.max_files:
             raise BundlerError(f"文件数超过上限（{len(self._staged)} > {self.max_files}）")
+        total = sum(len(d) for d in self._staged.values())
         if total > self.max_total_mb * 1024 * 1024:
-            raise BundlerError(f"打包总大小超过上限（{total} 字节 > {self.max_total_mb:.0f}MB）")
+            raise BundlerError(f"文件总量超过上限（{total} 字节 > {self.max_total_mb:.0f}MB）")
+
+    def payloads(self) -> list[dict]:
+        """内存区 → Playwright FilePayload 列表（{name, mimeType, buffer}）。
+
+        每个文件独立上传：名字 = 相对路径编码 + 原名追加 `.txt`（见 upload_name）；
+        文本内容加 UTF-8 BOM 给平台解析器明确编码信号。编码后重名 → BundlerError。
+        """
+        if not self._staged:
+            raise BundlerError("没有文件可上传")
+        self._check_limits()
+        out: list[dict] = []
+        seen: set[str] = set()
+        for name in sorted(self._staged):
+            up = upload_name(name)
+            if up in seen:
+                raise BundlerError(f"上传名冲突（路径编码碰撞）: {up!r} 来自 {name!r}")
+            seen.add(up)
+            out.append({"name": up, "mimeType": "text/plain", "buffer": _with_bom(self._staged[name])})
+        return out
+
+    def merge(self) -> str:
+        """把内存区合并成一个 txt（带 `===== 路径 =====` 头）。保留作回退对比，
+        直传路径不用它。"""
+        if not self._staged:
+            raise BundlerError("没有文件可打包")
+        self._check_limits()
         parts = []
         for name in sorted(self._staged):
-            parts.append(_HEADER.format(name=name))
+            parts.append(f"===== {name} =====")
             parts.append(self._staged[name].decode("utf-8", errors="replace"))
         return "\ufeff" + "\n\n".join(parts)
 

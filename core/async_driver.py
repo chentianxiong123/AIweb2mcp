@@ -574,27 +574,33 @@ class AsyncWebDriver:
                     f"平台 {self.p.key} 上传前未能清干净输入区旧附件（点关闭后仍剩 {left!r}），拒绝继续上传"
                 )
 
-    async def _wait_upload_ready(self, name: str, pre_existing: set[str], timeout: float = 60.0) -> None:
+    async def _wait_upload_ready(self, names: str | list[str], pre_existing: set[str], timeout: float = 60.0) -> None:
         """等新卡片进入完成态。进行时文案在 → 继续等；超时 → UploadError。
 
         无卡片平台（静态 input）：set_files 成功即就绪，直接返回——但先确认
         页面确实没有卡片节点，避免刚上传未渲染就误放行（有卡片平台不走此路）。
+        names 可单文件或多文件列表：每个文件都必须出现新卡且全部卡都完成态才放行。
         """
-        stem = name.rsplit(".", 1)[0] if "." in name else name
+        if isinstance(names, str):
+            names = [names]
+        stems = [n.rsplit(".", 1)[0] if "." in n else n for n in names]
         has_any = await self.page.evaluate("(sel) => !!document.querySelector(sel)", self._UPLOAD_CHIP_SEL)
         if not has_any:
             return  # 无卡片 UI 平台：浏览器已收文件即就绪
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            fresh = [t for t in await self._input_area_chip_texts() if t not in pre_existing and stem in t]
-            if fresh and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
+            fresh = [t for t in await self._input_area_chip_texts() if t not in pre_existing]
+            # 每个期望文件都已出现新卡（按 stem 命中）且新卡全部脱离进行时才放行
+            found = all(any(stem in t for t in fresh) for stem in stems)
+            if found and not any(m in t for t in fresh for m in self._UPLOAD_BUSY_MARKERS):
                 return
             await _settle(self.page, 500)
         raise UploadError(
-            f"平台 {self.p.key} 文件 {name!r} 未进入可发送状态（等待超时：新附件卡未出现或仍在上传/解析中，旧附件不算）"
+            f"平台 {self.p.key} 文件 {names!r} 未进入可发送状态"
+            "（等待超时：新附件卡未出现、未齐或仍在上传/解析中，旧附件不算）"
         )
 
-    async def _attach_file(self, *, name: str, set_files) -> None:
+    async def _attach_file(self, *, name: str | list[str], set_files) -> None:
         """附件时序唯一入口：守卫会话 → 清待发 → 快照 → 设文件 → 等完成 → 守卫会话。
 
         调用方（upload_file/upload_payload）只负责构造 set_files 回调，
@@ -640,6 +646,38 @@ class AsyncWebDriver:
                     ) from e
 
         await self._attach_file(name=pathlib.Path(abs_path).name, set_files=_set)
+
+    async def upload_payloads(self, payloads: list[dict]) -> None:
+        """多文件内存直传（不落盘）：每个文件独立 FilePayload，平台原生多文件接收。
+
+        payloads: [{name, mimeType, buffer}, ...]。名字须已是平台白名单后缀
+        （bundler.upload_name 改名：原名追加 .txt）。进行时卡全成才放行发送。
+        """
+        if not payloads:
+            raise UploadError(f"平台 {self.p.key} 多文件上传列表为空")
+
+        async def _set() -> None:
+            mode, target = await self._choose_upload_target()
+            if mode == "static":
+                try:
+                    await target.set_input_files(payloads)  # type: ignore[arg-type]  # FilePayload 形状（dict)，Playwright 类型为 TypedDict
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 静态 file input 多文件设置失败（FilePayload 列表）: {e}"
+                    ) from e
+            else:
+                try:
+                    async with self.page.expect_file_chooser(timeout=10000) as fc:
+                        await target.click(timeout=8000)
+                    chooser = await fc.value
+                    await chooser.set_files(payloads)  # type: ignore[arg-type]  # 同上
+                except Exception as e:
+                    raise UploadError(
+                        f"平台 {self.p.key} 文件未弹出选择器或多文件设置失败"
+                        f"（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
+                    ) from e
+
+        await self._attach_file(name=[p["name"] for p in payloads], set_files=_set)
 
     async def upload_payload(self, name: str, buffer: bytes, mime: str = "text/plain") -> None:
         """内存上传（不落盘）：Playwright FilePayload 直传，见 docs/bundler.md。"""
