@@ -150,6 +150,15 @@ def main() -> int:
         token, answer = mcp_ask()
         print("③ MCP 提问成功 token=", token[:12], "answer:", answer[:40], "…")
 
+        # 归档与浏览器服务互斥（同 profile）：先停浏览器释放，再启动归档（设计行为）
+        try:
+            stopped = post("/api/browser/stop", {})
+            print("③a 停浏览器:", stopped)
+        except Exception as e:
+            print("✗ 停浏览器失败:", e)
+            return 1
+        time.sleep(1)
+
         # 启动归档
         st = post("/api/archive/start", {"platform": MOCK_KEY, "limit": 0})
         job = st["job_id"]
@@ -177,6 +186,9 @@ def main() -> int:
         # 验证 JSONL
         recs = get(f"/api/archive/records?platform={MOCK_KEY}&limit=10")
         print(f"⑥ 归档记录 {len(recs)} 条")
+        assert len(recs) > 0, "归档零记录，未真正走通"
+        msgs0 = (recs[0].get("messages") or [])
+        assert any((m.get("content") or "").strip() for m in msgs0), "归档正文全空"
         if recs:
             rec = recs[0]
             print("   session_id:", rec.get("session_id"))

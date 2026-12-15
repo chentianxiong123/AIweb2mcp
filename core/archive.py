@@ -927,30 +927,45 @@ async def _run_job(job: ArchiveJob) -> None:
     # 归档用独立 Playwright 实例（不复用 hub 的 context）——
     # archive_start 已检测「浏览器服务还在跑就拒绝」，到这里 hub 必然没起，
     # 直接起独立 context（复用同一 profile 登录态，服务停了所以无冲突）。
+    try:
+        await _run_job_inner(job)
+    except Exception as e:
+        # 启动类失败（浏览器没装/被占等）也必须写进 job——不能让任务静默卡 running。
+        job.status = "failed"
+        job.error = f"{type(e).__name__}: {e}"
+        job.finished_at = time.time()
+        _log_error(job.platform, f"归档启动失败: {job.error}")
+    finally:
+        gate.release_archive()
+
+
+async def _run_job_inner(job: ArchiveJob) -> None:
     from playwright.async_api import async_playwright
 
+    from core.browser import channel
     from core.config import get_headless, get_provider, profile_dir
 
     get_provider(job.platform)
     pdir = str(profile_dir())
     pw = await async_playwright().start()
-    ctx = await pw.chromium.launch_persistent_context(
-        **persistent_context_kwargs(
-            user_data_dir=pdir,
-            channel="chrome" if not get_headless() else None,
-            headless=get_headless(),
-        ),
-    )
-    page = ctx.pages[0] if ctx.pages else await ctx.new_page()
+    ctx = None
     try:
+        ctx = await pw.chromium.launch_persistent_context(
+            **persistent_context_kwargs(
+                user_data_dir=pdir,
+                channel=channel(),  # 统一走 browser.channel()，不许 headless→None 私货
+                headless=get_headless(),
+            ),
+        )
+        page = ctx.pages[0] if ctx.pages else await ctx.new_page()
         await _run_job_locked(job, page)
     finally:
-        try:
-            await ctx.close()
-        except Exception:
-            pass
+        if ctx is not None:
+            try:
+                await ctx.close()
+            except Exception:
+                pass
         await pw.stop()
-        gate.release_archive()
 
 
 async def _run_job_locked(job: ArchiveJob, page) -> None:
