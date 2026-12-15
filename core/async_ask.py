@@ -12,6 +12,16 @@ import asyncio
 import random
 import time
 
+# 限速：**按平台**（不同平台 = 不同账号，风控独立）。
+# 全局限速会让不同平台互相拖累：A 睡限速时 B 拿不到锁，
+# 而且 B 的等待量按 A 的上次调用算 → 两平台启动被拉开 2 倍间隔。
+# ── 自愈（整轮只 1 次）：页面僵死类失败才刷新重导航重试；
+# 本地确定性错误（UploadError/BundlerError）、登录/会话失效、验证码不刷直接抛。
+# 刷新方式：不 page.reload（商汤单页刷新丢选中会话），重走完整导航。
+# Playwright TimeoutError（Locator.click 被遮罩拦截等）与内置 TimeoutError
+# 不是同一个类（playwright._impl._errors.TimeoutError），两者都要收。
+from playwright.async_api import TimeoutError as _PlaywrightTimeout
+
 from core import sessions, sysapi, tasks
 from core.config import get_headless, get_interval, get_provider
 from core.driver import LoginExpiredError, SessionLostError
@@ -20,9 +30,8 @@ from core.hub import BrowserHub
 from core.scheduler import scheduler
 from core.task_gate import gate
 
-# 限速：**按平台**（不同平台 = 不同账号，风控独立）。
-# 全局限速会让不同平台互相拖累：A 睡限速时 B 拿不到锁，
-# 而且 B 的等待量按 A 的上次调用算 → 两平台启动被拉开 2 倍间隔。
+_HEALABLE = (TimeoutError, _PlaywrightTimeout)
+_HEAL_MAX_RETRIES = 1
 _rate_locks: dict[str, asyncio.Lock] = {}
 _rate_last: dict[str, float] = {}
 
@@ -97,62 +106,64 @@ async def ask_llm_async(
             try:
                 await _rate_limit_async(platform)
                 provider = get_provider(platform)
-                page = await hub.ensure_page(platform)
 
-                drv = get_driver(platform)(page, provider, headless=get_headless())
                 # 持久化池：token → (平台, 模式, 会话)
                 entry = sessions.pool.get(consumer) or {}
                 client_name = entry.get("client_name", "")  # 握手自报名（任务记录展示用）
                 if entry:
                     sessions.pool.touch(consumer)  # 每次使用刷新 last_used（管理台 /api/sessions 排序依赖）
                 cid = entry.get("cid") or ""
-                if entry.get("url"):
-                    await drv.goto_session(entry["url"])
-                elif cid:
-                    await drv.resume(cid)
-                else:
-                    await _open_ready_async(page, provider)
-                    await drv.new_chat()
-                # 会话失效检测：导航到旧会话后，若消息区没渲染出历史内容，
-                # 说明该 web 会话被用户删了/过期 —— 明确报错，不静默 new_chat 丢上下文
-                if (entry.get("url") or cid) and not await drv.session_alive():
-                    sessions.pool.delete(consumer)
-                    raise SessionLostError(
-                        "token 绑定的上游会话已失效（被删/过期），已自动解绑。请重新握手拿新 token。"
-                    )
 
-                # 提问前检查登录态：掉登录就明确报错，不静默等到超时
-                if not await drv.check_logged_in():
-                    raise LoginExpiredError(
-                        f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），请在管理台重新登录后再试"
-                    )
+                async def _one_round() -> str:
+                    nonlocal page
+                    page = await hub.ensure_page(platform)
+                    drv = get_driver(platform)(page, provider, headless=get_headless())
+                    if entry.get("url"):
+                        await drv.goto_session(entry["url"])
+                    elif cid:
+                        await drv.resume(cid)
+                    else:
+                        await _open_ready_async(page, provider)
+                        await drv.new_chat()
+                    if (entry.get("url") or cid) and not await drv.session_alive():
+                        sessions.pool.delete(consumer)
+                        raise SessionLostError(
+                            "token 绑定的上游会话已失效（被删/过期），已自动解绑。请重新握手拿新 token。"
+                        )
+                    if not await drv.check_logged_in():
+                        raise LoginExpiredError(
+                            f"平台 {platform} 登录态失效（页面没有登录标志/出现登录入口），请在管理台重新登录后再试"
+                        )
+                    is_new = not entry.get("url") and not cid
+                    await drv.set_model(model if is_new else None)
+                    await drv.set_options(options)
+                    if image_payloads:
+                        await drv.upload_images(image_payloads)
+                    elif file_payloads:
+                        await drv.upload_payloads(file_payloads)
+                    elif file_payload:
+                        await drv.upload_payload(
+                            file_payload["name"], file_payload["buffer"], file_payload.get("mime", "text/plain")
+                        )
+                    elif file:
+                        await drv.upload_file(file)
+                    await drv.send(prompt)
+                    return await drv.wait_answer(prompt, timeout=timeout)
 
-                # 模型/选项都是**会话属性**：新建会话才设置（页面有模型切换 tab）；
-                # 续接时用会话已有的模型/开关，不重设（会话页无模型 tab，重设会
-                # SELECTOR_MISS 误报）。set_model 收 None = 跳过。
-                is_new = not entry.get("url") and not cid
-                await drv.set_model(model if is_new else None)
-                # set_options 是**页面级 toggle**（深度思考/联网），非会话级：
-                # 续接也应用绑定的选项快照（改会话配置 → 续接自动生效）。
-                # set_options 自身状态感知+验证：已是目标态不点、需要才点，幂等安全。
-                await drv.set_options(options)
-                # 可选文件：提问前上传到平台输入区（平台白名单限制，失败明确报错）
-                if image_payloads:
-                    # 图片直传（不落盘、原名）：平台图片口接收（商汤第 1 入口）
-                    await drv.upload_images(image_payloads)
-                elif file_payloads:
-                    # 多文件直传（不落盘）：平台原生多文件接收，逐个解析
-                    await drv.upload_payloads(file_payloads)
-                elif file_payload:
-                    # 内存上传（不落盘）：Playwright 原生接受 FilePayload {name,mimeType,buffer}
-                    await drv.upload_payload(
-                        file_payload["name"], file_payload["buffer"], file_payload.get("mime", "text/plain")
-                    )
-                elif file:
-                    await drv.upload_file(file)
-                # 窗口在 hub 建页时已一次性移到屏幕外，这里不再切来切去
-                await drv.send(prompt)
-                answer = await drv.wait_answer(prompt, timeout=timeout)
+                healed = False
+                try:
+                    answer = await _one_round()
+                except _HEALABLE:
+                    if healed:
+                        raise
+                    healed = True
+                    # 自愈：刷新重导航整轮重试 1 次（不 page.reload，见 _HEALABLE 注释）；
+                    # 重试用新 page（僵死页标记不健康后 ensure_page 重建）。
+                    hub.mark_unhealthy(platform)
+                    page = None
+                    answer = await _one_round()  # 新 page 整轮重走 = 真刷新（故障为一次性页面状态）
+                assert page is not None  # _one_round 成功必已建页
+                drv = get_driver(platform)(page, provider, headless=get_headless())
                 # 主功能只抓正文。思考区/搜索结果嗅探已移出主功能（归档功能另做，
                 # 一个 session 一个 session 从头抓到尾，连带搜索记录）。
                 result_cid = cid or await drv.current_cid()

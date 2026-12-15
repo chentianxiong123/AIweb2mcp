@@ -90,6 +90,8 @@ font-size:12px;color:var(--fg)}
 .pending-chip.image-chip span.file-name{display:none}
 /* 待发卡结构对齐真实商汤选择器：FileDisplay_container（含 close svg），
    供驱动的 _input_area_chip_texts/_clear_pending_uploads 真链路命中。 */
+#fault-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center}
+#fault-overlay .box{background:#232329;color:#e9e9ec;border:1px solid #3a3a40;border-radius:12px;padding:28px 36px;font-size:15px}
 .FileDisplay_container{display:inline-flex;align-items:center;gap:6px;
 background:var(--card);border:1px solid var(--line);border-radius:8px;
 padding:3px 8px;font-size:12px;color:var(--fg)}
@@ -346,6 +348,20 @@ document.querySelectorAll('.mode-btn').forEach(b=>{
   };
 });
 
+// 故障注入（仅 ?fault= 时生效，正常链路零影响）：
+//   overlay = 全屏遮罩弹窗盖住输入区（点击被拦截类故障）
+//   hang    = 提问后永不回答（fetch 挂起，wait_answer 必超时）
+//   busy    = 生成中信号常亮（typing 元素永不清除，稳定判定永不满足）
+let FAULT = new URLSearchParams(location.search).get('fault') || '';
+// 一次性故障：首 load 注入并落标记，同源后续页（含刷新/新页）不再注入——
+// 模拟真实 transient 遮罩/僵死「刷掉即无」；持续性故障请用服务端开关另测。
+if (FAULT && localStorage.getItem('fault_done_' + FAULT)) FAULT = '';
+if (FAULT) localStorage.setItem('fault_done_' + FAULT, '1');
+if (FAULT === 'overlay') {
+  const ov = document.createElement('div'); ov.id = 'fault-overlay';
+  ov.innerHTML = '<div class="box">⚠ 故障注入：遮罩弹窗（overlay）</div>';
+  document.body.appendChild(ov);
+}
 function showTyping(){
   document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
   const l=document.createElement('div'); l.id='loading'; l.className='typing';
@@ -411,11 +427,12 @@ function submit(){
   let filesInfo=[];
   try{ filesInfo=JSON.parse(JSON.stringify(pendingFiles)); }catch(err){}
   pendingFiles.length=0; renderPending();
+  if (FAULT === 'hang') return;  // 故障注入：永不发请求、永不回答 → wait_answer 超时
   fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'},
                  body:JSON.stringify({q:text, mode:currentMode, path:location.pathname, sid:uuid, files:filesInfo})})
     .then(r=>r.json())
     .then(d=>{
-      document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
+      if (FAULT !== 'busy') document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
       const dd=all();
       const s=dd[uuid];
       if(s){

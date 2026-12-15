@@ -97,7 +97,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
 
 
 def _platforms(mock_url: str) -> dict:
-    """两个 mock 平台：/ds/（快）和 /ds2/（慢，生成中 1.5s）。"""
+    """两个正常 mock 平台 + 两个故障注入平台（自愈测试专用）。"""
     fast = _platform(mock_url, "ds/")
     slow = _platform(mock_url, "ds2/")
     slow["name"] = "MockDeepSeek-慢（测试）"
@@ -110,7 +110,20 @@ def _platforms(mock_url: str) -> dict:
     }
     fast["models"] = models
     slow["models"] = models
-    return {"deepseek": fast, "deepseek-slow": slow}
+    # 故障平台：url 自带 ?fault=，页面被遮罩/挂起。自愈重导航走干净 URL
+    # （conversation_url_fmt 不拼 fault 参数），刷新后恢复正常。
+    fault_overlay = _platform(mock_url, "ds/?fault=overlay")
+    fault_overlay["name"] = "MockDeepSeek-遮罩故障（测试）"
+    fault_overlay["models"] = models
+    fault_hang = _platform(mock_url, "ds/?fault=hang")
+    fault_hang["name"] = "MockDeepSeek-挂起故障（测试）"
+    fault_hang["models"] = models
+    return {
+        "deepseek": fast,
+        "deepseek-slow": slow,
+        "deepseek-fault-overlay": fault_overlay,
+        "deepseek-fault-hang": fault_hang,
+    }
 
 
 async def mcp_flow() -> None:
@@ -290,7 +303,21 @@ async def mcp_flow() -> None:
             assert t2rows and all(r.get("consumer") == t2 for r in t2rows), t2rows
             print("⑭ 两会话任务日志独立 ✓")
 
-    print("\n✅ 全链路通过：握手选上游 → webchat → 续接 → 新 token 新会话 → 不串账 → 用量")
+            # ---- 自愈：遮罩故障页首问应刷新重导航后恢复（错误不藏：恢复靠重试）----
+            hf = txt(await s.call_tool("aiweb2mcp_handshake", {"platform": "deepseek-fault-overlay"}))
+            tf = re.search(r"`([^`]+)`", hf).group(1)
+            af = txt(await s.call_tool("webchat", {"prompt": "遮罩下提问", "token": tf}))
+            assert "mock回答：遮罩下提问" in af, f"遮罩自愈失败: {af!r}"
+            print("⑱ 遮罩故障自愈 ✓", af[:60])
+
+            # ---- 自愈：挂起故障恢复后同 token 续接正常 ----
+            hh = txt(await s.call_tool("aiweb2mcp_handshake", {"platform": "deepseek-fault-hang"}))
+            th = re.search(r"`([^`]+)`", hh).group(1)
+            ah = txt(await s.call_tool("webchat", {"prompt": "挂起恢复", "token": th}))
+            assert "mock回答：挂起恢复" in ah, f"挂起自愈失败: {ah!r}"
+            ah2 = txt(await s.call_tool("webchat", {"prompt": "续接确认", "token": th}))
+            assert "mock回答：续接确认" in ah2, ah2
+            print("⑲ 挂起故障自愈 + 续接 ✓")
 
 
 def main() -> int:
