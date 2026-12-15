@@ -82,9 +82,13 @@ _OBSERVER_TICK_JS = r"""() => {
   // 注意：商汤 assistant 节点可能是流式追加文本而非新增节点——若基线后无新节点，
   // 最后节点本身就是本轮回答（文本相对 prompt 之后的内容），此时旧逻辑
   // “看最后一个节点”成立；但必须 sawPrompt 已真且 sawGen 或文本已变，才算本轮。
-  if (!st.sawPrompt && c.promptNorm && c.userSel) {
-    const hit = [...document.querySelectorAll(c.userSel)]
-      .some(e => normPrompt(e.innerText) === c.promptNorm);
+  if (!st.sawPrompt && c.promptNorm) {
+    // 有 userSel（商汤）：用户区精确匹配；无 userSel（通用驱动：秘塔/mock）：
+    // 消息区任意节点包含 prompt 即视为落库（无新配置字段，语义同源）。
+    const hit = c.userSel
+      ? [...document.querySelectorAll(c.userSel)]
+          .some(e => normPrompt(e.innerText) === c.promptNorm)
+      : nodes.some(e => normPrompt(e.innerText).includes(c.promptNorm));
     if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
     st.sawPrompt = true;
     // 基线必须取回答节点出现之前的节点数。首次 tick 可能迟到（回答已 +1 节点）：

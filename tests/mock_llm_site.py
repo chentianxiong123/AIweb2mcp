@@ -76,6 +76,24 @@ display:flex;align-items:center;gap:6px;padding:2px 0}
 border:1px solid #2e2e33;border-radius:16px;padding:5px 14px;font-size:13px;color:#c9c9cd;
 cursor:pointer;background:transparent}
 .sources-trigger:hover{border-color:#4a4a52;color:#fff}
+#upload-row{display:flex;gap:8px;margin-top:8px}
+.upload-box{display:inline-flex;align-items:center;gap:4px;background:var(--card);
+border:1px solid var(--line);color:var(--fg);border-radius:8px;
+padding:4px 10px;cursor:pointer;font-size:12.5px}
+.upload-box:hover{border-color:#6a6a72}
+input[type=file]{display:none}
+#pending-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pending-chip{display:inline-flex;align-items:center;gap:6px;background:var(--card);
+border:1px solid var(--line);border-radius:8px;padding:3px 8px;
+font-size:12px;color:var(--fg)}
+.pending-chip .close-icon{cursor:pointer;color:#ff8f8f;font-weight:700}
+.pending-chip.image-chip span.file-name{display:none}
+/* 待发卡结构对齐真实商汤选择器：FileDisplay_container（含 close svg），
+   供驱动的 _input_area_chip_texts/_clear_pending_uploads 真链路命中。 */
+.FileDisplay_container{display:inline-flex;align-items:center;gap:6px;
+background:var(--card);border:1px solid var(--line);border-radius:8px;
+padding:3px 8px;font-size:12px;color:var(--fg)}
+.FileDisplay_close{cursor:pointer;color:#ff8f8f;font-weight:700}
 .sources-trigger .cnt{font-weight:600;color:#e8e8ec}
 /* 搜索结果抽屉：默认隐藏，点「N 个网页」chip 才展开（对齐 DeepSeek 右侧面板） */
 #sources-panel{position:fixed;top:0;right:0;bottom:0;width:520px;max-width:46vw;z-index:40;
@@ -137,6 +155,13 @@ color:#fff;cursor:pointer;font-size:15px}
     <div id="loading" class="typing" style="display:none">DeepSeek 正在思考…</div>
     <div id="composer">
       <div id="input" contenteditable="true" data-ph="给 DeepSeek 发送消息"></div>
+      <div id="upload-row">
+        <label class="upload-box">📎 文档<input type="file" id="doc-file"
+          accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.epub,.mobi" multiple></label>
+        <label class="upload-box">🖼 图片<input type="file" id="img-file"
+          accept="image/png,image/jpeg,image/webp" multiple></label>
+      </div>
+      <div id="pending-files"></div>
       <div class="modes">
         <button class="mode-btn" data-model="深度思考">◎ 深度思考</button>
         <button class="mode-btn" data-model="智能搜索">🌐 智能搜索</button>
@@ -327,6 +352,32 @@ function showTyping(){
   l.textContent='DeepSeek 正在思考…';
   document.getElementById('main-col').insertBefore(l, document.getElementById('composer'));
 }
+const pendingFiles=[]; // [{name, kind:'doc'|'image', size}]
+function renderPending(){
+  const wrap=document.getElementById('pending-files'); wrap.innerHTML='';
+  pendingFiles.forEach((f,i)=>{
+    const chip=document.createElement('span');
+    chip.className='FileDisplay_container pending-chip'
+      +(f.kind==='image'?' FileDisplay_imageContainer image-chip':'');
+    chip.dataset.name=f.name;
+    const nm=document.createElement('span'); nm.className='file-name'; nm.textContent=f.name;
+    const sz=document.createElement('span');
+    sz.textContent=f.kind==='image' ? '' : ' TXT, '+(f.size/1024).toFixed(3)+'MB';
+    const x=document.createElement('span'); x.className='close-icon FileDisplay_close'; x.textContent='×';
+    x.title='remove';
+    x.onclick=()=>{ pendingFiles.splice(i,1); renderPending(); };
+    chip.appendChild(nm); chip.appendChild(sz); chip.appendChild(x);
+    wrap.appendChild(chip);
+  });
+  window.__pendingFiles=pendingFiles.map(f=>({name:f.name, kind:f.kind}));
+}
+function onFilesPicked(ev, kind){
+  [...ev.target.files].forEach(f=>pendingFiles.push({name:f.name, kind, size:f.size}));
+  renderPending();
+  ev.target.value='';
+}
+document.getElementById('doc-file').addEventListener('change',e=>onFilesPicked(e,'doc'));
+document.getElementById('img-file').addEventListener('change',e=>onFilesPicked(e,'image'));
 function submit(){
   const text=(input.textContent||'').trim();
   if(!text) return;
@@ -357,8 +408,11 @@ function submit(){
 
   showTyping();
   // **提问走真实后端**：服务器记录 (start,end) 与并发峰值 → 证明并发行为
+  let filesInfo=[];
+  try{ filesInfo=JSON.parse(JSON.stringify(pendingFiles)); }catch(err){}
+  pendingFiles.length=0; renderPending();
   fetch('/ask', {method:'POST', headers:{'Content-Type':'application/json'},
-                 body:JSON.stringify({q:text, mode:currentMode, path:location.pathname, sid:uuid})})
+                 body:JSON.stringify({q:text, mode:currentMode, path:location.pathname, sid:uuid, files:filesInfo})})
     .then(r=>r.json())
     .then(d=>{
       document.querySelectorAll('#loading, .typing').forEach(n=>n.remove());
@@ -620,6 +674,8 @@ class _Handler(BaseHTTPRequestHandler):
         q = str(payload.get("q") or "")
         mode = str(payload.get("mode") or "")
         req_path = str(payload.get("path") or "")
+        files_info = payload.get("files") or []
+        files_label = ",".join(str(f.get("name") or "") for f in files_info if isinstance(f, dict))
         # /ds2/ 路径变体额外慢 1.5s（保留旧路径语义）
         delay = self.delay + (1.5 if "/ds2/" in req_path else 0.0)
         start = self.stats.begin(q, mode)
@@ -629,6 +685,8 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             self.stats.end(start)
         answer = f"mock回答：{q} [模式：{mode}] [站点：{self.site}]"
+        if files_label:
+            answer += f" [附件：{files_label}]"
         sid = str(payload.get("sid") or "")
         if sid:
             _record_ask(sid, q, mode, answer)

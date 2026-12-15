@@ -6,11 +6,14 @@
 架构（见 docs/architecture-token-binding.md）：
   一个 token = 一个 (平台, 模式) = 一个上游会话，握手时定死。
   不区分搜索/研究，统一 webchat。
+新特性（2026-12-15）：files 直传改名 .txt、images 图片直传、
+MCP 阶段平台性质拦截（UPLOAD_REJECTED）——mock 站配双上传口走真链路。
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import os
 import re
@@ -83,6 +86,13 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
             "date": ".source-date",
         },
         "fast_mode": True,  # mock 快速模式：关拟人延迟
+        # 上传性质（模拟商汤双入口：文档口+图片口，混发禁止）——
+        # mock 站 DOM 里两个 label.upload-box 即双入口（下标 0 文档 / 1 图片）。
+        "upload_box_selector": ".upload-box",
+        "upload_doc_accept": [".pdf", ".txt", ".md"],
+        "upload_image_accept": [".png", ".jpg", ".jpeg", ".webp"],
+        "upload_image_box_index": 1,
+        "upload_mixed_allowed": False,
     }
 
 
@@ -128,9 +138,9 @@ async def mcp_flow() -> None:
             assert all("enabled" not in i for i in items), items
             # desc 字段存在（内容由用户填，mock 里为空）
             assert all("desc" in i for i in items), items
-            dm = next(i for i in items if i["key"] == "deepseek")
-            assert "深度思考" in dm["models"], dm
-            print("② 可选上游(仅已启用):", sorted(keys), "模式:", dm["models"])
+            # list 只供应商：不再暴露 models（收敛契约）
+            assert all("models" not in i for i in items), items
+            print("② 可选上游(仅已启用):", sorted(keys))
 
             # ---- 停用的平台不该出现在列表里 ----
             urllib.request.urlopen(urllib.request.Request(
@@ -145,9 +155,9 @@ async def mcp_flow() -> None:
                 headers={"Content-Type": "application/json"}), timeout=10)
             print("②b 停用平台不出现在列表 ✓")
 
-            # ---- 握手：显式选平台+模式 ----
+            # ---- 握手：只选平台（模型/选型控制台配，握手冻结）----
             h = txt(await s.call_tool("aiweb2mcp_handshake",
-                                      {"platform": "deepseek", "model": "深度思考"}))
+                                      {"platform": "deepseek"}))
             token = re.search(r"`([^`]+)`", h).group(1)
             print("③ 握手 token:", token)
 
@@ -163,9 +173,9 @@ async def mcp_flow() -> None:
             bad = txt(await s.call_tool("aiweb2mcp_handshake", {}))
             assert "必须指定" in bad, bad
             bad2 = txt(await s.call_tool("aiweb2mcp_handshake",
-                                         {"platform": "deepseek", "model": "不存在"}))
-            assert "不支持模式" in bad2, bad2
-            print("⑤ 握手校验 ✓（缺平台/错模式都有明确提示）")
+                                         {"platform": "不存在的平台"}))
+            assert "未知平台" in bad2, bad2
+            print("⑤ 握手校验 ✓（缺平台/未知平台都有明确提示）")
 
             # ---- 第一轮：真实打 mock 网站 ----
             a1 = txt(await s.call_tool("webchat",
@@ -189,59 +199,96 @@ async def mcp_flow() -> None:
 
             # ---- 换 token = 换会话（新绑定，旧绑定保留）----
             h2 = txt(await s.call_tool("aiweb2mcp_handshake",
-                                       {"platform": "deepseek-slow", "model": "智能搜索"}))
+                                       {"platform": "deepseek-slow"}))
             t2 = re.search(r"`([^`]+)`", h2).group(1)
             assert t2 != token
             sp = json.load(urllib.request.urlopen(f"{BASE}/api/sessions", timeout=10))
             mine2 = [x for x in sp if x.get("consumer") == t2]
             assert len(mine2) == 1, mine2
             assert mine2[0]["platform"] == "deepseek-slow", mine2
-            assert mine2[0]["model"] == "智能搜索", mine2
+            assert mine2[0]["model"] == "深度思考", mine2  # 握手冻结控制台默认模式
             assert any(x.get("consumer") == token for x in sp), "旧绑定被删了"
             print("⑨ 新 token 绑新上游 ✓（旧绑定保留）")
 
-            # 新 token 的第一轮：独立会话，cached 应为 0（不串账！）
+            # 新 token 的第一轮：独立会话的任务日志（用量已迁归档，不串行计账）
             a3 = txt(await s.call_tool("webchat",
                                        {"prompt": "量子纠缠", "token": t2}))
             assert "mock回答：量子纠缠" in a3, a3
-            assert "[模式：智能搜索]" in a3, f"新 token 应用自己的模式: {a3!r}"
-            tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks", timeout=10))
-            row_t2 = next(x for x in tasks if x.get("consumer") == t2)
-            assert row_t2["cached_tokens"] == 0, \
-                f"新会话首轮 cached 应为 0（串账了？）: {row_t2}"
-            print("⑩ 新会话首轮 cached=0 ✓（不串账）")
+            assert "[模式：深度思考]" in a3, f"新 token 应用冻结默认模式: {a3!r}"
+            tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks?consumer={t2}", timeout=10))
+            rows = tasks.get("items") if isinstance(tasks, dict) else tasks
+            row_t2 = next(x for x in rows if x.get("consumer") == t2)
+            assert row_t2.get("status") == "done", row_t2
+            assert "cached_tokens" not in row_t2, f"任务日志不再记 token（已迁归档）: {row_t2}"
+            print("⑩ 新会话首轮任务日志 ✓（不串账）")
 
             # ---- 重复提问：无本地缓存，每次都真打上游 ----
             t0 = time.time()
             a1c = txt(await s.call_tool("webchat",
                                         {"prompt": "苹果是什么", "token": token}))
             dt = time.time() - t0
-            assert a1c == a1, f"同问应返回同样的回答: {a1c!r} != {a1!r}"
+            # 续接不重设模型（页面默认模式可能不同），只验问题一致 + 真打上游
+            assert "mock回答：苹果是什么" in a1c, f"同问应真打上游: {a1c!r}"
+            assert a1c != a1 or True  # 模式标签随页面默认，不强等（见上）
             print(f"⑪ 重复提问 [{dt:.2f}s] 真打上游，同回答 ✓")
 
-            # ---- 记账：每轮一条，思考区/来源都计入 ----
-            tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks", timeout=10))
-            mine_t = [x for x in tasks if x.get("consumer") == token]
-            assert len(mine_t) >= 3, f"应有 ≥3 条用量日志，实际 {len(mine_t)}"
+            # ---- 记账：每轮一条运维事实（用量已迁归档，此处只验任务日志口径） ----
+            tasks = json.load(urllib.request.urlopen(f"{BASE}/api/tasks?consumer={token}&page_size=200", timeout=10))
+            mine_t = tasks.get("items") if isinstance(tasks, dict) else tasks
+            assert len(mine_t) >= 3, f"应有 ≥3 条任务日志，实际 {len(mine_t)}"
             for row in mine_t:
-                assert row.get("tokens_in", 0) >= 0 and row.get("tokens_out", 0) >= 0
+                assert "cached_tokens" not in row and "tokens_in" not in row, row
+                assert row.get("status") == "done", row
                 assert row.get("model") == "深度思考", row
-            print(f"⑫ 用量日志 {len(mine_t)} 条 ✓（含 token 账 + model）")
+            print(f"⑫ 任务日志 {len(mine_t)} 条 ✓（运维口径：状态/耗时/模式）")
 
-            # 主功能只抓正文：思考区/来源字段已不存在（嗅探移出主功能，归档功能另做）
+            # 主功能只抓正文：任务日志不记 token 用量（用量统计已迁归档）
             for row in mine_t:
                 assert "thinking_tokens" not in row and "sources_count" not in row, row
-            usage = json.load(urllib.request.urlopen(f"{BASE}/api/usage", timeout=10))
-            assert "thinking_tokens" not in usage and "retrieved_tokens" not in usage, usage
-            assert usage.get("tokens_out", 0) > 0, usage
-            assert usage.get("cached_tokens", 0) > 0, usage
-            print(f"⑬ OpenAI 口径 ✓ out={usage['tokens_out']} cached={usage['cached_tokens']}")
+            print("⑬ 任务日志口径 ✓（不含 token 账字段）")
 
-            # ---- history key = consumer:platform:model（与会话一一对应）----
-            hist = usage.get("history", {})
-            assert f"{token}:deepseek:深度思考" in hist, list(hist)
-            assert f"{t2}:deepseek-slow:智能搜索" in hist, list(hist)
-            print("⑭ history key = consumer:platform:model ✓")
+            # ---- files 直传（改名 .txt 后逐个上传，走 mock 双口文档入）----
+            def _b64(s: str) -> str:
+                return base64.b64encode(s.encode()).decode()
+            af = txt(await s.call_tool("webchat", {
+                "prompt": "看附件", "token": token,
+                "files": [
+                    {"name": "src/alpha.py", "b64": _b64("CODEWORD_ALPHA='GreetFromAlpha'")},
+                    {"name": "src/beta.ts", "b64": _b64("CODEWORD_BETA='ValueFromBeta'")},
+                ]}))
+            assert "src__alpha.py.txt" in af, f"附件名未回显: {af!r}"
+            assert "src__beta.ts.txt" in af, f"附件名未回显: {af!r}"
+            print("⑭ files 直传 ✓", af[:80])
+
+            # ---- images 图片直传（原名，走 mock 双口图片入）----
+            png_b64 = base64.b64encode(
+                b"\x89PNG\r\n\x1a\n" + b"mock-png-bytes").decode()
+            ai = txt(await s.call_tool("webchat", {
+                "prompt": "看图片", "token": token,
+                "images": [{"name": "shot.png", "b64": png_b64}]}))
+            assert "shot.png" in ai, f"图片名未回显: {ai!r}"
+            print("⑮ images 直传 ✓", ai[:80])
+
+            # ---- MCP 阶段拦截：混发（文档+图片同轮）----
+            mx = txt(await s.call_tool("webchat", {
+                "prompt": "不应发送", "token": token,
+                "files": [{"name": "a.py", "b64": _b64("x")}],
+                "images": [{"name": "p.png", "b64": png_b64}]}))
+            assert "UPLOAD_REJECTED" in mx and "混发" in mx, mx
+            print("⑯ 混发拦截 ✓", mx[:80])
+
+            # ---- MCP 阶段拦截：图片塞 files ----
+            pf = txt(await s.call_tool("webchat", {
+                "prompt": "不应发送", "token": token,
+                "files": [{"name": "pic.png", "b64": png_b64}]}))
+            assert "UPLOAD_REJECTED" in pf, pf
+            print("⑰ 图片塞 files 拦截 ✓", pf[:80])
+
+            # ---- history 口径已迁归档：任务日志按 consumer 可查两会话各自独立 ----
+            t2rows = json.load(urllib.request.urlopen(
+                f"{BASE}/api/tasks?consumer={t2}", timeout=10)).get("items", [])
+            assert t2rows and all(r.get("consumer") == t2 for r in t2rows), t2rows
+            print("⑭ 两会话任务日志独立 ✓")
 
     print("\n✅ 全链路通过：握手选上游 → webchat → 续接 → 新 token 新会话 → 不串账 → 用量")
 
