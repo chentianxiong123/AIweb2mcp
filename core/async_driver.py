@@ -482,6 +482,26 @@ class AsyncWebDriver:
         selector = models.get("selector", "").format(model=model)
         if not selector:
             return
+        item_sel = (models.get("item_selector") or "").format(model=model)
+        # 两步（下拉型，如 qwen_intl/商汤）：点开 selector → 点 item_selector 项
+        if item_sel:
+            # 已是目标模型就跳过（避免点开下拉干扰当前会话）
+            cur = self.page.locator(MODEL_TEXT).first
+            if await cur.count() > 0 and model in (await cur.inner_text()):
+                return
+            drop = self.page.locator(selector).first
+            if await drop.count() == 0:
+                raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {selector!r}")
+            # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
+            async with _input_guard():
+                await self._human_click(drop)
+                await _settle(self.page, 400)
+                item = self.page.locator(f"{item_sel}:has-text('{model}')").first
+                if await item.count() == 0:
+                    raise SelectorError(f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
+                await self._human_click(item)
+                await _settle(self.page, 600)
+            return
         # 事件驱动等模型选择器出现（页面渲染），不再立即 count 猜（会误判）
         try:
             await self.page.wait_for_selector(selector, timeout=8000)

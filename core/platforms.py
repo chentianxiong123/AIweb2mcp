@@ -86,7 +86,7 @@ def _bootstrap() -> None:
 
     register_platform("metaso", AsyncWebDriver, default=True)
     register_platform("sensetime", SenseTimeDriver)
-    for _k in ("doubao", "deepseek", "kimi", "qwen", "wenxin", "yuanbao", "zhipu"):
+    for _k in ("doubao", "deepseek", "kimi", "qwen", "qwen_intl", "wenxin", "yuanbao", "zhipu"):
         register_platform(_k, AsyncWebDriver)
 
 

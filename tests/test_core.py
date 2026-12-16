@@ -49,8 +49,8 @@ from core.lock import ProfileLock
 
 def test_load_providers():
     ps = load_providers()
-    assert len(ps) == 9
-    assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "zhipu", "yuanbao",
+    assert len(ps) == 10
+    assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "qwen_intl", "zhipu", "yuanbao",
                        "metaso", "sensetime", "wenxin"}
     for key, p in ps.items():
         assert p.url.startswith("http"), f"{key} url"
