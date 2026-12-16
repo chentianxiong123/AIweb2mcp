@@ -545,6 +545,19 @@ def set_typing(max_len: int, delay_min_ms: int, delay_max_ms: int) -> None:
     )
 
 
+def get_archive_delay() -> int:
+    """归档慢速间隔：每个会话提取之间的固定等待（毫秒）。
+
+    0 = 不等待（mock/测试）。默认 1500ms——参考项目 1200ms，用户数据巨多
+    时宁可慢（绝不并发打，单归档串行 + 此间隔）。
+    """
+    return max(0, int(_settings().get("archive_page_delay_ms", 1500)))
+
+
+def set_archive_delay(ms: int) -> None:
+    _update(archive_page_delay_ms=int(max(0, ms)))
+
+
 def get_timeout() -> float:
     """等回答超时（秒）。"""
     return float(_settings().get("timeout", 180.0))

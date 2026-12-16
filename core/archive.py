@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from core.browser_spec import persistent_context_kwargs
-from core.config import DATA_DIR, Provider, get_provider
+from core.config import DATA_DIR, Provider, get_archive_delay, get_provider
 from core.selectors_sensetime import (
     MARKDOWN_TEXT,
     MSG_CONTAINER,
@@ -643,6 +643,176 @@ class SenseTimeAdapter(BaseAdapter):
 _ADAPTERS: dict[str, BaseAdapter] = {}
 
 
+class QwenAdapter(BaseAdapter):
+    """千问国际版（chat.qwen.ai）归档适配器。API 版。
+
+    端点实测（2026-12-16）：
+    - 列表：GET /api/v2/chats/?page=N&exclude_project=true → data 数组
+      （id/title/created_at）
+    - 详情：GET /api/v2/chats/{id}?direction=up&limit=50 → data.chat.messages
+      （user: content 字符串；assistant: content_list[]，phase=answer 正文 /
+      thinking_summary 思考 / web_search 来源）+ data.chat.history.pagination
+      （has_more_older=true 时用 before=oldest_id 分页拉更早）
+    - 认证：页面内 fetch + Authorization Bearer <token> + source: web +
+      version: <qwen-chat-fe/N.N.N/>（从 performance 资源 URL 抓）——裸 fetch
+      缺 version/source 会 401（实测：只带 Bearer → 401；带 source+version → 200）
+
+    **绝不并发**：列表/详情都是主动 fetch（页面内），调用方（_run_job_locked）
+    串行 + archive_page_delay_ms 慢速间隔。
+    """
+
+    platform = "qwen_intl"
+    supported = True
+    chat_url = "https://chat.qwen.ai/c/{id}"
+
+    _VER_RE = re.compile(r"qwen-chat-fe/([0-9.]+)/")
+
+    async def _version(self, page) -> str:
+        """从已加载资源 URL 抓前端版本（qwen-chat-fe/<ver>/），失败给占位。"""
+        try:
+            ver = await page.evaluate(
+                """() => {
+                    const res = performance.getEntriesByType('resource').map(e=>e.name);
+                    for (const u of res) {
+                        const m = u.match(/qwen-chat-fe\\/([0-9.]+)\\//);
+                        if (m) return m[1];
+                    }
+                    for (const s of document.querySelectorAll('script[src]')) {
+                        const m = s.src.match(/qwen-chat-fe\\/([0-9.]+)\\//);
+                        if (m) return m[1];
+                    }
+                    return '';
+                }"""
+            )
+            return str(ver or "")
+        except Exception:
+            return ""
+
+    async def _api_fetch(self, page, path: str) -> Any:
+        """页面内 fetch（同源、带 cookie + Bearer + source + version）。"""
+        ver = await self._version(page)
+        res = await page.evaluate(
+            """async (args) => {
+                const [path, ver] = args;
+                const tok = localStorage.getItem('token') || '';
+                const h = {'Accept': 'application/json', 'Authorization': 'Bearer ' + tok,
+                           'source': 'web'};
+                if (ver) h['version'] = ver;
+                const r = await fetch(path, {credentials: 'include', headers: h});
+                const t = await r.text();
+                return {status: r.status, body: t};
+            }""",
+            [path, ver],
+        )
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']}: {path}")
+        try:
+            return json.loads(res["body"])
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"响应不是 JSON: {path} ({e})") from e
+
+    async def list_sessions(self, page) -> list[dict]:
+        """分页拉全部会话（/api/v2/chats/?page=N）。"""
+        out: list[dict] = []
+        page_idx = 1
+        while True:
+            data = await self._api_fetch(
+                page, f"/api/v2/chats/?page={page_idx}&exclude_project=true"
+            )
+            items = (data or {}).get("data") or []
+            if not isinstance(items, list) or not items:
+                break
+            for it in items:
+                out.append(
+                    {
+                        "id": str(it.get("id") or ""),
+                        "title": it.get("title") or it.get("name") or "",
+                        "created_at": it.get("created_at") or it.get("createdAt") or "",
+                    }
+                )
+            page_idx += 1
+            if len(items) < 20:
+                break
+        return out
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """详情 API + 分页拉全消息 + 归一化。"""
+        all_msgs: list[dict] = []
+        before = ""
+        for _round in range(200):  # 防死循环上限
+            q = f"/api/v2/chats/{sid}?direction=up&limit=50"
+            if before:
+                q += f"&before={before}"
+            data = await self._api_fetch(page, q)
+            d = (data or {}).get("data") or {}
+            chat = d.get("chat") or {}
+            msgs = chat.get("messages") or []
+            if isinstance(msgs, list):
+                all_msgs = msgs + all_msgs  # 旧的在前面
+            pag = (chat.get("history") or {}).get("pagination") or {}
+            if not pag.get("has_more_older"):
+                break
+            before = str(pag.get("oldest_id") or "")
+            if not before:
+                break
+
+        messages = self._build_messages(all_msgs)
+        title = (d or {}).get("title") or ""
+        created = (d or {}).get("created_at") or ""
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": title,
+            "url": self.chat_url.format(id=sid),
+            "created_at": created,
+            "updated_at": (d or {}).get("updated_at") or "",
+            "model": "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "chats+chat",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _build_messages(msgs: list[dict]) -> list[dict]:
+        """归一化：user=content；assistant=content_list（answer 正文 / thinking 思考）。"""
+        out: list[dict] = []
+        for m in msgs or []:
+            role = (m.get("role") or "").lower()
+            if role == "user":
+                out.append(
+                    {"role": "user", "content": m.get("content") or "", "sources": [], "ts": m.get("timestamp")}
+                )
+            elif role == "assistant":
+                body = ""
+                thinking: list[dict] = []
+                for c in m.get("content_list") or []:
+                    if not isinstance(c, dict):
+                        continue
+                    phase = c.get("phase") or ""
+                    txt = c.get("content") or ""
+                    if phase == "answer" and txt:
+                        body = (body + "\n" + txt).strip() if body else txt
+                    elif phase in ("thinking_summary", "thinking") and txt:
+                        thinking.append({"type": phase, "text": txt})
+                out.append(
+                    {
+                        "role": "assistant",
+                        "content": body or (m.get("content") or ""),
+                        "thinking": thinking,
+                        "sources": [],
+                        "ts": m.get("timestamp"),
+                    }
+                )
+        return out
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -655,6 +825,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import SenseTimeDriver
 
         register_platform("sensetime", SenseTimeDriver, SenseTimeAdapter)
+    if get_archive_adapter_factory("qwen_intl") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("qwen_intl", AsyncWebDriver, QwenAdapter)
 
 
 _register_archive_adapters()
@@ -1004,6 +1178,11 @@ async def _run_job_locked(job: ArchiveJob, page) -> None:
 
             if job.limit and job.done >= job.limit:
                 break
+            # 归档慢速：每个会话提取之间固定等待（绝不并发打，串行 + 间隔）。
+            # 数据巨多/怕风控时调大 archive_page_delay_ms。
+            delay = get_archive_delay() / 1000.0
+            if delay > 0:
+                await asyncio.sleep(delay)
         job.status = "done"
     except Exception as e:
         job.status = "failed"

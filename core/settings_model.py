@@ -43,6 +43,9 @@ class Settings(BaseModel):
     typing_max_len: int = Field(default=15, ge=4, le=200)
     typing_delay_min_ms: int = Field(default=45, ge=5, le=2000)
     typing_delay_max_ms: int = Field(default=180, ge=5, le=5000)
+    # 归档慢速：每个会话提取之间的固定间隔（毫秒）。参考项目 1200ms；
+    # 数据巨多/怕风控时调大（绝不并发打，单归档串行 + 此间隔）。
+    archive_page_delay_ms: int = Field(default=1500, ge=0, le=30000)
     # 系统通知（细分：验证码必须人工处理，成功/失败可静音）
     notify: bool = True
     notify_captcha: bool = True
