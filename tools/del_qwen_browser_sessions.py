@@ -26,7 +26,13 @@ async def visible_titles(page) -> list[str]:
 
 
 async def delete_one_matching(page, kw: str) -> str:
-    """删第一条标题含 kw 的会话：悬停→点 icon→菜单「删除此对话」→确认「删除」。"""
+    """删第一条标题含 kw 的会话：悬停→行内 icon 按钮→菜单「删除此对话」→确认「确定」。
+
+    实测要点（2026-12-16）：必须真实 hover + Playwright click（JS dispatchEvent
+    不被 React 接收、菜单不弹）；按钮必须定位到悬停行内（div.group:has-text），
+    全局第一个 button 会点错行；确认键文案是「确定」不是「删除」。
+    删除后残留弹框遮罩会挡 hover——每轮先 Escape 清弹框。
+    """
     # 找标题命中条目（div.group 内叶子文本含 kw）
     loc = page.get_by_text(kw, exact=False).first if kw else None
     if loc is None:
@@ -36,9 +42,10 @@ async def delete_one_matching(page, kw: str) -> str:
     except Exception:
         return "hover-fail"
     await page.wait_for_timeout(600)
-    # 条目内 icon 按钮（悬停浮现）
+    # 条目内 icon 按钮（悬停浮现，定位到含 kw 的行内）
     try:
-        await page.locator("div.group button").first.click(timeout=5000)
+        btn = page.locator(f'div.group:has-text("{kw}") button').first
+        await btn.click(timeout=5000)
     except Exception:
         return "menu-btn-fail"
     await page.wait_for_timeout(1200)
@@ -48,8 +55,8 @@ async def delete_one_matching(page, kw: str) -> str:
     except Exception:
         return "del-menu-fail"
     await page.wait_for_timeout(1200)
-    # 确认弹框：点「删除/确定/确认」中第一个可见的
-    for label in ("删除", "确定", "确认"):
+    # 确认弹框：真实按钮是「确定」（不是「删除」）
+    for label in ("确定", "删除", "确认"):
         try:
             b = page.get_by_role("button", name=label).first
             if await b.count() > 0:
@@ -91,6 +98,8 @@ async def main() -> None:
         cur = [t for t in await visible_titles(page) if not kw or kw in t]
         if not cur:
             break
+        await page.keyboard.press("Escape")  # 清上一轮残留弹框遮罩（会挡 hover）
+        await page.wait_for_timeout(400)
         r = await delete_one_matching(page, kw or cur[0])
         if r == "deleted":
             deleted += 1
