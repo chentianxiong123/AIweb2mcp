@@ -97,7 +97,7 @@ def _platform(mock_url: str, suffix: str = "ds/") -> dict:
 
 
 def _platforms(mock_url: str) -> dict:
-    """两个正常 mock 平台 + 两个故障注入平台（自愈测试专用）。"""
+    """正常 mock 平台 + 故障注入平台 + Jimmy 形态平台（免登录/submit/无上传）。"""
     fast = _platform(mock_url, "ds/")
     slow = _platform(mock_url, "ds2/")
     slow["name"] = "MockDeepSeek-慢（测试）"
@@ -118,11 +118,30 @@ def _platforms(mock_url: str) -> dict:
     fault_hang = _platform(mock_url, "ds/?fault=hang")
     fault_hang["name"] = "MockDeepSeek-挂起故障（测试）"
     fault_hang["models"] = models
+    # Jimmy 形态（chatjimmy.ai 实测）：/jimmy/ 前缀、会话 URL /chats/<uuid>、
+    # submit 发送、免登录（无 login/avatar）、无上传能力（拦截断言用）。
+    jimmy = _platform(mock_url, "jimmy/")
+    jimmy.update({
+        "name": "MockJimmy（测试）",
+        "new_chat_button_text": "New chat",
+        "conversation_id_pattern": r"chats/([0-9a-f-]+)",
+        "conversation_url_fmt": "{base}/chats/{id}",
+        "logged_in_selector": "",
+        "logged_out_selector": "",
+        "login_free": True,
+        "upload_box_selector": None,
+        "upload_doc_accept": [],
+        "upload_image_accept": [],
+        "upload_image_box_index": None,
+        "upload_mixed_allowed": False,
+    })
+    jimmy.pop("models", None)
     return {
         "deepseek": fast,
         "deepseek-slow": slow,
         "deepseek-fault-overlay": fault_overlay,
         "deepseek-fault-hang": fault_hang,
+        "jimmy": jimmy,
     }
 
 
@@ -318,6 +337,26 @@ async def mcp_flow() -> None:
             ah2 = txt(await s.call_tool("webchat", {"prompt": "续接确认", "token": th}))
             assert "mock回答：续接确认" in ah2, ah2
             print("⑲ 挂起故障自愈 + 续接 ✓")
+
+            # ---- Jimmy 形态：免登录 + URL 型续接 + 无搜索无图片（拦截）----
+            hj = txt(await s.call_tool("aiweb2mcp_handshake", {"platform": "jimmy"}))
+            tj = re.search(r"`([^`]+)`", hj).group(1)
+            aj = txt(await s.call_tool("webchat", {"prompt": "吉米测试问题", "token": tj}))
+            assert "mock回答：吉米测试问题" in aj, f"Jimmy 首问失败: {aj!r}"
+            aj2 = txt(await s.call_tool("webchat", {"prompt": "续接确认", "token": tj}))
+            assert "mock回答：续接确认" in aj2, aj2
+            print("⑳ Jimmy 免登录首问 + URL 型续接 ✓")
+            # 无上传能力平台：files/images 必须在开浏览器前被拦截（不静默跳过）
+            import base64 as _b64
+            pf2 = txt(await s.call_tool("webchat", {
+                "prompt": "传文件", "token": tj,
+                "files": [{"name": "a.py", "b64": _b64.b64encode(b"x=1").decode()}]}))
+            assert "UPLOAD_REJECTED" in pf2, pf2
+            pi2 = txt(await s.call_tool("webchat", {
+                "prompt": "传图", "token": tj,
+                "images": [{"name": "a.png", "b64": _b64.b64encode(b"\x89PNG").decode()}]}))
+            assert "UPLOAD_REJECTED" in pi2, pi2
+            print("㉑ Jimmy 无上传拦截 ✓")
 
 
 def main() -> int:

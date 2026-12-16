@@ -1033,7 +1033,10 @@ class AsyncWebDriver:
 
         只看可见性：常驻隐藏元素不算。两个都没配 → 无法判断，抛 SelectorError。
         明确检查，不吞异常（吞了就会把「掉登录」藏成后面的超时）。
+        login_free=true（免登录站，如 Jimmy）→ 直接判已登录，不查选择器。
         """
+        if getattr(self.p, "login_free", False):
+            return True
         in_sels = selector_candidates(self.p.logged_in_selector)
         if in_sels:
             loc = await self._first_present(in_sels)

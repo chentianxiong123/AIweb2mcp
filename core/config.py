@@ -65,6 +65,9 @@ class Provider:
     conversation_url_fmt: str = "{base}/{id}"
     logged_in_selector: str = ""
     logged_out_selector: str = ""
+    # 免登录平台（无账号体系，如 Jimmy）：公开声明后 check_logged_in 直接判已登录；
+    # 未声明且双空 = 契约违规（见 validate）。声明免登录必须有实测依据。
+    login_free: bool = False
     answer_selector: str = ""
     # 用户消息区选择器（observer 发送确认：本轮 prompt 落库后才允许判完成）。
     # 配了走精确匹配，未配走消息区包含兜底（见 async_driver observer）。
@@ -133,8 +136,10 @@ class Provider:
         for f in self.REQ_FIELDS:
             if not getattr(self, f):
                 errs.append(f"必填字段缺失: {f}")
-        if not self.logged_in_selector and not self.logged_out_selector:
-            errs.append("登录判定双空: logged_in_selector/logged_out_selector 至少配一边")
+        if not self.login_free and not self.logged_in_selector and not self.logged_out_selector:
+            errs.append(
+                "登录判定双空: logged_in/logged_out 至少配一边（或 login_free=true 声明免登录）"
+            )
         if session_by_url:
             if not self.conversation_id_pattern:
                 errs.append("URL 型会话缺 conversation_id_pattern")

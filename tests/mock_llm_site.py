@@ -177,9 +177,10 @@ color:#fff;cursor:pointer;font-size:15px}
 const SITE='__SITE__';
 const STORE='ds_sessions_'+SITE;      // 每站独立存储（多站并存不串）
 const path = location.pathname;
-const BASE = path.indexOf('/ds2/') >= 0 ? '/ds2/' : (path.indexOf('/ds3/anon/') >= 0 ? '/ds3/anon/' : '/ds/');
+const JIMMY = path.indexOf('/jimmy/') >= 0;
+const BASE = JIMMY ? '/jimmy/' : (path.indexOf('/ds2/') >= 0 ? '/ds2/' : (path.indexOf('/ds3/anon/') >= 0 ? '/ds3/anon/' : '/ds/'));
 const ANON = path.indexOf('/ds3/anon/') >= 0;
-let uuid = (path.match(/chat\/s\/([0-9a-f-]+)/)||[])[1];
+let uuid = (path.match(/chats\/([0-9a-f-]+)/)||[])[1] || (path.match(/chat\/s\/([0-9a-f-]+)/)||[])[1];
 
 function rid(){
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
@@ -193,6 +194,12 @@ function save(d){ localStorage.setItem(STORE, JSON.stringify(d)); }
 if (ANON) {
   document.getElementById('user-bar').style.display='none';
   document.getElementById('anon-bar').style.display='block';
+}
+if (JIMMY) {
+  // 免登录形态：无登录按钮、无头像（对齐 chatjimmy.ai）
+  document.getElementById('user-bar').style.display='none';
+  document.getElementById('anon-bar').style.display='none';
+  document.getElementById('new-chat').textContent='New chat';
 }
 document.getElementById('login-btn').onclick = () => {
   let c = document.getElementById('captcha');
@@ -219,7 +226,7 @@ function renderList(){
     for(const it of sel){
       const e=document.createElement('div'); e.className='session-item'+(it.k===uuid?' active':'');
       e.textContent=it.title;
-      e.onclick=()=>{ location.href=BASE+'a/chat/s/'+it.k; };
+      e.onclick=()=>{ location.href=BASE+(JIMMY?'chats/':'a/chat/s/')+it.k; };
       nav.appendChild(e);
     }
   }
@@ -405,7 +412,7 @@ function submit(){
   store[uuid].msgs.push({role:'user', text});
   save(store);
   const _qs = location.search || '';  // 保留 ?captcha=1 等参数（pushState 不能丢）
-  history.pushState(null,'',BASE+'a/chat/s/'+uuid+_qs);
+  history.pushState(null,'',BASE+(JIMMY?'chats/':'a/chat/s/')+uuid+_qs);
   renderList();
   render();
   // askCount 持久化：续接时页面重载会重置 JS 变量，必须从 localStorage 恢复
