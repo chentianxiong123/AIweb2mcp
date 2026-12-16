@@ -46,9 +46,9 @@ from core.waiting import wait_until as _wait_until
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
 _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
-                           captchaCss, captchaTexts, promptNorm, userSel]) => {
+                           captchaCss, captchaTexts, promptNorm, userSel, ansSel]) => {
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
-                       captchaCss, captchaTexts, promptNorm, userSel};
+                       captchaCss, captchaTexts, promptNorm, userSel, ansSel};
   window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: '',
                          baselineCount: -1, sawPrompt: false, baselineLast: ''};
 }"""
@@ -73,6 +73,10 @@ _OBSERVER_TICK_JS = r"""() => {
   // SyntaxError。返回 false 让上层按「配置缺失」明确报错，而不是 JS 崩。
   if (!c.msgSel) return false;
   const nodes = [...document.querySelectorAll(c.msgSel)];
+  // 有 answer_selector 时以回答卡为节点域（每轮一张卡，如千问）：基线按卡计数，
+  // 旧卡永不冒充本轮。无 ansSel 才用消息容器节点（商汤/秘塔原逻辑不变）。
+  const ansNodes = c.ansSel ? [...document.querySelectorAll(c.ansSel)] : [];
+  const countNodes = ansNodes.length ? ansNodes : nodes;
   const normPrompt = s => (s || '').replace(/\s+/g, ' ').trim();
   // 发送确认（防旧答案冒充）：先在用户区看到本轮 prompt，才允许判完成。
   // promptNorm 以本轮完整 prompt 为准（Python 侧 normalize 后传入，Enter 落库后才匹配）。
@@ -93,15 +97,17 @@ _OBSERVER_TICK_JS = r"""() => {
     // 此时最后一个节点就是本轮回答，基线回退一格，fresh 含该节点；
     // baselineLast 记基线前最后节点文本，用于“无新节点流式同节点”时的变化判定。
     // 新会话首答时 nodes 只有本轮 1 个节点：基线 0，fresh=[该节点]，正确。
-    st.baselineCount = Math.max(0, nodes.length - 1);
+    // 有 ansSel 时基线按回答卡计数（countNodes），否则按消息节点——同一套回退。
+    st.baselineCount = Math.max(0, countNodes.length - 1);
     st.baselineLast = st.baselineCount > 0
-      ? normPrompt(nodes[st.baselineCount - 1].innerText) : '';
+      ? normPrompt(countNodes[st.baselineCount - 1].innerText) : '';
     st.stable = 0; st.last = ''; st.sawGen = false;
     // 落到下面统一判定（不要 return，让本帧也参与稳定计数）
   }
   if (!st.sawPrompt) return false;
-  const fresh = nodes.slice(Math.max(0, st.baselineCount));
-  const lastNode = fresh.length ? fresh[fresh.length - 1] : nodes[nodes.length - 1];
+  const freshPool = ansNodes.length ? ansNodes : nodes;
+  const fresh = freshPool.slice(Math.max(0, st.baselineCount));
+  const lastNode = fresh.length ? fresh[fresh.length - 1] : freshPool[freshPool.length - 1];
   let parts = [];
   fresh.forEach(n => {
     const x = n.cloneNode(true);
@@ -1004,6 +1010,8 @@ class AsyncWebDriver:
             self._normalize(prompt),
             # 发送确认用户区：配置优先（user_message_selector），子类常量兜底（商汤）
             self.p.user_message_selector or getattr(self, "_OBSERVER_USER_SEL", ""),
+            # 回答卡选择器（千问 qk 卡片式）：observer 按卡计数判稳，防旧卡冒充本轮
+            self.p.answer_selector or "",
         ]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve

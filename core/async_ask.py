@@ -110,17 +110,19 @@ async def ask_llm_async(
                 # 持久化池：token → (平台, 模式, 会话)
                 entry = sessions.pool.get(consumer) or {}
                 client_name = entry.get("client_name", "")  # 握手自报名（任务记录展示用）
-                if entry:
-                    sessions.pool.touch(consumer)  # 每次使用刷新 last_used（管理台 /api/sessions 排序依赖）
                 cid = entry.get("cid") or ""
-                # 续接第一（硬规矩）：token 已绑定过会话（calls>0 或已有 cid/url）
-                # 但 cid/url 为空 = 上次首问没绑上（配置错/形态变了）。此时**拒绝**，
+                # 续接第一（硬规矩）：token 已问过（calls>=1，touch 前快照）
+                # 但 cid/url 为空 = 上轮首问没绑上（配置错/形态变了）。此时**拒绝**，
                 # 绝不静默新开会话——重复开会话会把账号刷爆（千问事故）。
-                if entry and (not cid and not entry.get("url")) and int(entry.get("calls") or 0) > 0:
+                # 注意：刚握手 calls=0 不拒（首问合法新开）；本轮 touch 在判定之后做，
+                # 避免首问被自身 touch 误判（mock/首轮回归）。
+                if entry and (not cid and not entry.get("url")) and int(entry.get("calls") or 0) >= 1:
                     raise RuntimeError(
                         f"token {consumer!r} 已有提问记录但未绑定会话（cid/url 为空），"
                         "拒绝新开会话以免刷爆账号。请删掉该 token 重新握手（走管理台删除）。"
                     )
+                if entry:
+                    sessions.pool.touch(consumer)  # 每次使用刷新 last_used（管理台 /api/sessions 排序依赖）
 
                 async def _one_round() -> str:
                     nonlocal page
