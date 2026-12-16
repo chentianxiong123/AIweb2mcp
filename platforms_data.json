@@ -386,10 +386,10 @@
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
   ],
-  "generating_selector": "[class*=\"search-loading-container\"], [class*=\"advance-thinking\"]:not([class*=\"done\"])",
+  "generating_selector": "[class*=\"search-loading-container\"], [class*=\"loadingIcon\"], [class*=\"list-loading\"], [class*=\"source-loading\"], [class*=\"loading-text\"]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
-  "fallback_stable_rounds": 4,
+  "fallback_stable_rounds": 0,
   "headless": null,
   "ready_selector": "textarea",
   "conversation_id_pattern": "cid=([0-9a-f]+)",
@@ -398,7 +398,7 @@
   "logged_out_selector": "text=登录",
   "answer_selector": "[class*=\"markdown-body\"]",
   "last_message_only": true,
-  "verification_note": "2026-12-16 老版实测(original.chatglm.cn)：会话URL /main/alltoolsdetail?lang=zh&cid=<hex>；消息区 conversation-list，行 conversation-item，用户问 question-txt，回答 markdown-body(md-body)，思考区 advance-thinking(思考结束=done)；生成信号 search-loading-container。首问+6280s？7740 已验抄回。上传/模型切换未探。",
+  "verification_note": "2026-12-16 发问级实测(original.chatglm.cn)：URL /main/alltoolsdetail?lang=zh&cid=<hex>；输入 textarea；发送 Enter；生成信号=生成期 loading 集合（search-loading-container/loadingIcon/list-loading/source-loading/loading-text，全部消失才完成；advance-thinking 容器常驻可见不可当信号，思考结束标记 advance-thinking-done）；回答 markdown-body（每轮多个可见块+隐藏思考块，取最后可见）；用户问 question-txt。",
   "user_message_selector": "[class*=\"question-txt\"]"
  },
  "yuanbao": {

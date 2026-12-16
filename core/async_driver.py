@@ -75,7 +75,11 @@ _OBSERVER_TICK_JS = r"""() => {
   // 有 answer_selector 时以回答卡为节点域（每轮一张卡，如千问）：基线按卡计数，
   // 旧卡永不冒充本轮。无 ansSel 才用消息容器节点（商汤/秘塔原逻辑不变）。
   const ansNodes = c.ansSel ? [...document.querySelectorAll(c.ansSel)] : [];
-  const countNodes = ansNodes.length ? ansNodes : nodes;
+  // 只留可见节点：智谱每轮两个 markdown-body——思考块（宽度0、折叠隐藏）与正式回答，
+  // 隐藏的思考块不算回答（否则完成判定/提取会拿到思考过程或上一轮答案）。
+  const visAns = ansNodes.filter(e => e.offsetWidth > 0 && e.offsetHeight > 0
+    && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden');
+  const countNodes = visAns.length ? visAns : (ansNodes.length ? ansNodes : nodes);
   const normPrompt = s => (s || '').replace(/\s+/g, ' ').trim();
   // 发送确认（防旧答案冒充）：先在用户区看到本轮 prompt，才允许判完成。
   // promptNorm 以本轮完整 prompt 为准（Python 侧 normalize 后传入，Enter 落库后才匹配）。
@@ -117,7 +121,11 @@ _OBSERVER_TICK_JS = r"""() => {
     // 落到下面统一判定（不要 return，让本帧也参与稳定计数）
   }
   if (!st.sawPrompt) return false;
-  const freshPool = ansNodes.length ? ansNodes : nodes;
+  // 锚定模式：回答域 = prompt 节点之后的**可见**回答节点。隐藏的思考块不算
+  //（智谱思考块宽度 0）。可见本轮回答还没挂上时一律继续等——绝不回退到隐藏
+  // 思考块（会立刻判完成并提取上一轮答案，实测串轮）。
+  const anchorPool = c.ansSel ? visAns : (ansNodes.length ? ansNodes : nodes);
+  const freshPool = anchorPool.length ? anchorPool : (c.ansSel ? visAns : nodes);
   let fresh = null;
   if (st.anchor) {
     // 锚定模式：只取 prompt 节点之后的回答节点（DOCUMENT_POSITION_FOLLOWING=4）。
@@ -166,7 +174,10 @@ _OBSERVER_TICK_JS = r"""() => {
   const changedSinceBaseline = lastText !== (st.baselineLast || '');
   if (!isFreshNode && !st.sawGen && !changedSinceBaseline) return false;
   if (lastText === st.last && lastText) st.stable++; else { st.stable = 0; st.last = lastText; }
-  const need = st.sawGen ? 1 : c.needStable;
+  // 见过生成信号也必须连续稳定 needStable 轮才完成：信号消失那一刻正文往往
+  // 刚开始写（智谱 loading 消失→正式回答渲染有数秒间隔），1 轮即判完成会
+  // 截断答案（实测只拿到「下水前的」）。
+  const need = c.needStable;
   if (lastText && st.stable >= need) st.done = true;
   return st.done ? 'done' : false;
 }"""
@@ -1077,6 +1088,16 @@ class AsyncWebDriver:
             pass
         if await loc.count() == 0:
             raise SelectorError(f"结果区选择器配了却没命中: {sel!r}（平台 {self.p.key}）")
+        # 取最后一个**可见**节点：智谱每轮两个 markdown-body（隐藏思考块 + 正式回答），
+        # 直接 loc.last 可能拿到隐藏思考块或上一轮答案（实测串轮）。
+        n = await loc.count()
+        for i in range(n - 1, -1, -1):
+            el = loc.nth(i)
+            try:
+                if await el.is_visible():
+                    return self._normalize(await el.inner_text())
+            except Exception:
+                continue
         return self._normalize(await loc.last.inner_text())
 
     def _extract_answer(self, text: str, prompt: str) -> str:

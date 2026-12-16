@@ -34,7 +34,7 @@ class BundlerError(RuntimeError):
 
 # 打字参数已归一到 core.settings_model.Settings（typing_max_len/typing_delay_*，
 # get_typing() 读取；旧常量 TYPING_MAX_LEN/TYPING_DELAY 已废弃，勿用匀速打字）。
-STABLE_ROUNDS = 1  # 生成信号消失后需连续稳定轮数
+STABLE_ROUNDS = 3  # 生成信号消失后需连续稳定轮数（1 轮会截断流式正文）
 FALLBACK_STABLE = 6  # 从未观测到生成信号时的稳定轮数（12s 兜底）
 CAPTCHA_SELECTORS = (
     'iframe[src*="captcha" i]',
