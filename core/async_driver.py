@@ -404,20 +404,24 @@ class AsyncWebDriver:
         if not bb:
             return
         tx, ty = bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+        # 遮挡判定：只有**明确浮层特征**的可见元素盖在输入框点上才算被挡。
+        # 不能只看“点到的不是输入框”——豆包编辑器输入框中心常被自己的兄弟节点
+        # （is-editor-empty 之类）覆盖，那是正常结构不是浮层（实测误报）。
+        blocker_js = """([x, y]) => {
+          const el = document.elementFromPoint(x, y);
+          if (!el) return '';
+          const inp = document.querySelector('textarea, input, [contenteditable="true"]');
+          if (inp && (inp === el || inp.contains(el) || el.contains(inp))) return '';
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden') return '';
+          const cls = (el.className && el.className.toString ? el.className.toString() : '');
+          const overlay = /dropdown|modal|overlay|popover|menu|popup|drawer|mask|pop/i.test(cls)
+            || el.getAttribute('role') === 'dialog' || el.getAttribute('role') === 'menu';
+          if (!overlay) return '';
+          return (cls || el.tagName).slice(0, 80);
+        }"""
         for _ in range(3):
-            blocker = await self.page.evaluate(
-                """([x, y]) => {
-                  const el = document.elementFromPoint(x, y);
-                  if (!el) return '';
-                  // 输入框自身或它的后代/祖先不算挡
-                  const inp = document.querySelector('textarea, input, [contenteditable="true"]');
-                  if (inp && (inp === el || inp.contains(el) || el.contains(inp))) return '';
-                  const cs = getComputedStyle(el);
-                  if (cs.display === 'none' || cs.visibility === 'hidden') return '';
-                  return (el.className && el.className.toString ? el.className.toString() : el.tagName).slice(0, 80);
-                }""",
-                [tx, ty],
-            )
+            blocker = await self.page.evaluate(blocker_js, [tx, ty])
             if not blocker:
                 return
             try:
@@ -430,16 +434,7 @@ class AsyncWebDriver:
                 pass
             await asyncio.sleep(0.4)
         # 复检：还挡着就明确报错
-        still = await self.page.evaluate(
-            """([x, y]) => {
-              const el = document.elementFromPoint(x, y);
-              if (!el) return '';
-              const inp = document.querySelector('textarea, input, [contenteditable="true"]');
-              if (inp && (inp === el || inp.contains(el) || el.contains(inp))) return '';
-              return (el.className && el.className.toString ? el.className.toString() : el.tagName).slice(0, 80);
-            }""",
-            [tx, ty],
-        )
+        still = await self.page.evaluate(blocker_js, [tx, ty])
         if still:
             raise RuntimeError(f"输入框被浮层遮挡且无法关闭: {still!r}")
 

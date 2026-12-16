@@ -13,7 +13,7 @@
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
   ],
-  "generating_selector": "[class*=\"loading\" i]",
+  "generating_selector": "[class*=\"loading-container\"], [class*=\"dot-flashing\"]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
   "fallback_stable_rounds": 0,
@@ -23,9 +23,9 @@
   "conversation_url_fmt": "{base}/{id}",
   "logged_in_selector": "img[src*=\"avatar\" i]",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
+  "answer_selector": "[class*=\"message-list\"] [class*=\"message-content\"]",
   "user_message_selector": "[class*=\"rounded-g-send-msg-bubble\"]",
-  "verification_note": "2026-12-16 只读历史会话实测：URL型 /chat/<数字>；模型档 快速/专家（输入框上方按钮）；上传=两个静态input[type=file](multiple)，单口通吃（文档+代码+图片同口，无双口），故 mixed=true、image_box_index=null；用户气泡 rounded-g-send-msg-bubble；输入 tiptap ProseMirror。静态口的精确命中顺序（先文档口还是代码口）待发问复核。",
+  "verification_note": "2026-12-16 发问级实测：URL /chat/<数字>；输入 tiptap [contenteditable=\"true\"]，Enter 发送；生成信号=loading-container + dot-flashing（生成期出现、完成消失；注：[class*=\"loading\"] 会误命中「回到底部」按钮 container-*-to-bottom-button-*）；用户气泡 rounded-g-send-msg-bubble；回答在 message-list 内。",
   "models": {
    "list": [
     "快速",
