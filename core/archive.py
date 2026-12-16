@@ -974,6 +974,137 @@ class QwenCNAdapter(BaseAdapter):
         return out
 
 
+class KimiAdapter(BaseAdapter):
+    """Kimi（kimi.com）归档适配器。API 详情 + DOM 列表。
+
+    端点实测（2026-12-16）：
+    - 详情：POST /apiv2/kimi.gateway.chat.v1.ChatService/ListMessages
+      body {chat_id, page_size:100} → messages[]（role/status/blocks）
+      认证：Bearer <access_token>（localStorage）+ credentials:include
+    - 消息：user=block.text.content；assistant=block.text.content（正文）+
+      block.think.content（思考）；block.stage/multiStage 是流式标记
+    - 列表：**不主动拉 API**（kimi 会话可能上千条，用户红线：测试只 1-2
+      会话、绝不碰全部）——用 DOM 兜底（侧边栏 a[href*=/chat/] 滚动收集，
+      前端渲染多少算多少，参考项目 _fetch_from_dom 模式）
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "kimi"
+    supported = True
+    chat_url = "https://www.kimi.com/chat/{id}"
+
+    _LIST_MSGS = "/apiv2/kimi.gateway.chat.v1.ChatService/ListMessages"
+
+    async def _api_post(self, page, path: str, body: Any) -> Any:
+        """页面内 fetch + Bearer（localStorage access_token）。"""
+        res = await page.evaluate(
+            """async (args) => {
+                const [path, body] = args;
+                const tok = localStorage.getItem('access_token') || '';
+                const r = await fetch(path, {
+                    method: 'POST', credentials: 'include',
+                    headers: {'Content-Type': 'application/json',
+                              'Authorization': 'Bearer ' + tok},
+                    body: JSON.stringify(body || {}),
+                });
+                const t = await r.text();
+                return {status: r.status, body: t};
+            }""",
+            [path, body],
+        )
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']}: {path}")
+        try:
+            return json.loads(res["body"])
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"响应不是 JSON: {path} ({e})") from e
+
+    async def list_sessions(self, page) -> list[dict]:
+        """DOM 兜底：侧边栏 a[href*=/chat/] 滚动收集（不主动 API 拉全）。"""
+        out: dict[str, dict] = {}
+        prev = -1
+        stable = 0
+        while stable < 3:
+            current = await page.evaluate(
+                """() => {
+                    const seen = {};
+                    for (const a of document.querySelectorAll('a[href]')) {
+                        const m = a.href.match(/\\/chat\\/([0-9a-f-]{8,})/);
+                        if (m) seen[m[1]] = {id: m[1], title: a.innerText?.trim() || a.textContent?.trim() || ''};
+                    }
+                    return seen;
+                }"""
+            )
+            if len(current) > prev:
+                out.update(current)
+                prev = len(current)
+                stable = 0
+            else:
+                stable += 1
+            await page.mouse.wheel(0, 6000)
+            await page.wait_for_timeout(1200)
+        return list(out.values())
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """详情 API（ListMessages）+ 消息归一化。"""
+        data = await self._api_post(page, self._LIST_MSGS, {"chat_id": sid, "page_size": 100})
+        msgs = (data or {}).get("messages") or []
+        messages = self._build_messages(msgs)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "ListMessages",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _build_messages(msgs: list[dict]) -> list[dict]:
+        """归一化：user/assistant 的 block.text.content（正文）+ think.content（思考）。"""
+        out: list[dict] = []
+        for m in msgs or []:
+            if not isinstance(m, dict):
+                continue
+            role = (m.get("role") or "").lower()
+            body = ""
+            thinking: list[dict] = []
+            for b in m.get("blocks") or []:
+                if not isinstance(b, dict):
+                    continue
+                txt = b.get("text") or {}
+                txt_s = txt.get("content") if isinstance(txt, dict) else txt
+                if txt_s and role in ("user", "assistant"):
+                    body = (body + "\n" + str(txt_s)).strip() if body else str(txt_s)
+                th = b.get("think") or {}
+                th_s = th.get("content") if isinstance(th, dict) else th
+                if th_s:
+                    thinking.append({"type": "thinking", "text": str(th_s)})
+            if body or thinking:
+                out.append(
+                    {
+                        "role": role if role in ("user", "assistant") else "assistant",
+                        "content": body,
+                        "thinking": thinking or None,
+                        "sources": [],
+                        "ts": m.get("createTime"),
+                    }
+                )
+        return out
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -994,6 +1125,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("qwen", AsyncWebDriver, QwenCNAdapter)
+    if get_archive_adapter_factory("kimi") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("kimi", AsyncWebDriver, KimiAdapter)
 
 
 _register_archive_adapters()
