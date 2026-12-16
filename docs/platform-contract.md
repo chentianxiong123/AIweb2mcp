@@ -90,7 +90,7 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
 |---|---|---|---|
 | 模型档 | `models{list, default, maintained?, selector}` | 声明了必须含 `list`+`default`+`selector`（含 `{model}` 占位）；`maintained` 缺省 = 全维护 | `NOT_MAINTAINED`/跳过（set_model 收 None） |
 | 选型维度 | `options{维度: {type, list, default, maintained?, selector/item_selector}}` | `type` 必填（toggle/single）；single 型必填 `selector`+`item_selector`（含 `{value}`）；toggle 型子类自理 | 不动作 |
-| 上传 | `upload_box_selector` + `upload_doc_accept`/`upload_image_accept`（后缀白名单，小写带点）+ `upload_image_box_index`（图片口下标或 null）+ `upload_mixed_allowed`（缺省 false） | 任一白名单非空 → `upload_box_selector` 必填 | `UploadError`/`UPLOAD_REJECTED`（MCP 阶段拦截） |
+| 上传 | `upload_box_selector`（弹窗 input）/ `upload_menu_selector`（菜单触发钮，如千问 `[aria-label=添加附件]`）+ `upload_doc_accept`/`upload_image_accept`（后缀白名单，小写带点）+ `upload_image_box_index`（图片口下标或 null）+ `upload_mixed_allowed`（缺省 false） | 任一白名单非空 → `upload_box_selector` **或** `upload_menu_selector` 必填（拖拽主路径二者可空，但白名单声明必须留入口）；qwen 走 `upload_menu_selector` | `UploadError`/`UPLOAD_REJECTED`（MCP 阶段拦截） |
 | 思考区 | `thinking_selector` / `thinking_toggle_selector` / `thinking_body_selector` | 三件一组：声明思考区则容器必填；toggle 空 = 默认展开不需点；body 空 = 容器即正文 | 不嗅探思考区 |
 | 联网来源 | `websearch_bar_selector` / `websearch_content_selector` / `websearch_ref_selector` | 三件一组：条(content) 必填；bar 空 = 默认展开；ref 空 = 只取标题不取 URL | 不嗅探来源 |
 

@@ -66,6 +66,9 @@ class OptionItem(BaseModel):
     option_list: list[str] = Field(default_factory=list, alias="list")
     default: str = ""
     maintained: list[str] = Field(default_factory=list)
+    # 驱动配置（single 型契约必填）：UI 不带则保留原值；显式带才写（见 save_platform_options）
+    selector: str = ""
+    item_selector: str = ""
 
     model_config = {"populate_by_name": True}
 
@@ -88,6 +91,8 @@ def api_save_options(key: str, req: OptionsReq) -> dict:
                         "list": it.option_list,
                         "default": it.default,
                         "maintained": it.maintained,
+                        "selector": it.selector,
+                        "item_selector": it.item_selector,
                     }
                     for it in req.options
                 ]

@@ -23,15 +23,16 @@ raw = json.loads(c.PLATFORM_DATA.read_text(encoding="utf-8"))
 key = next(k for k, v in raw.items() if "models" not in v)
 before = c.PLATFORM_DATA.read_bytes()
 
-# 无模式平台 → 加两个模式
+# 无模式平台 → 加两个模式（契约：models 声明必含 selector，带一个非空占位）
 saved = c.save_platform_models(key, {
     "list": ["A", "B"], "default": "A",
+    "selector": "button:has-text('{model}')",
     "meta": {"A": {"desc": "快"}, "B": {"desc": "慢"}},
 })
 assert saved["list"] == ["A", "B"], saved
 assert saved["default"] == "A", saved
-assert saved["selector"] == (raw[key].get("models") or {}).get("selector", ""), \
-    "selector 是驱动配置，UI 不改，应原样保留"
+# 无模式平台加 models：契约必含 selector，payload 显式提供
+assert saved["selector"] == "button:has-text('{model}')", saved
 
 # 加模式后文件确实变了
 assert c.PLATFORM_DATA.read_bytes() != before, "加模式后文件应变化"
@@ -64,7 +65,7 @@ def test_model_roundtrip_byte_identical(tmp_path: Path) -> None:
 
 
 def test_selector_never_editable(tmp_path: Path) -> None:
-    """selector（驱动内部配置）UI 永不改写：加/删模式后原值保留。"""
+    """selector（驱动内部配置）UI 不改：有 models 平台加模式，UI 不带 selector → 原值保留。"""
     data = tmp_path / "platforms.json"
     data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     env = dict(os.environ, AIWEB2MCP_PLATFORM_DATA=str(data))
@@ -72,10 +73,14 @@ def test_selector_never_editable(tmp_path: Path) -> None:
 import json
 import core.config as c
 raw = json.loads(c.PLATFORM_DATA.read_text(encoding="utf-8"))
-key = next(k for k, v in raw.items() if "models" not in v)
-c.save_platform_models(key, {"list": ["X"], "default": "X"})
+# 有 models 平台（doubao，selector 非空）：UI 加模式不带 selector → 保留原值（不可编辑）
+key = "doubao"
+orig = raw[key]["models"]["selector"]
+assert orig, "doubao 应已配 selector"
+c.save_platform_models(key, {"list": ["快速", "专家", "X"], "default": "快速",
+    "maintained": ["快速", "专家", "X"], "meta": {"X": {"desc": "x"}}})
 saved = json.loads(c.PLATFORM_DATA.read_text(encoding="utf-8"))[key]["models"]
-assert saved.get("selector") == "", saved
+assert saved.get("selector") == orig, "selector 应保留原值（UI 不带则不改写）"
 print("OK")
 """
     r = subprocess.run(

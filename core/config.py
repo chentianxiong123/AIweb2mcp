@@ -316,7 +316,8 @@ def save_platform_models(key: str, models: dict) -> dict:
         "list": names,
         "default": default,
         "maintained": maintained or names,
-        "selector": old.get("selector", ""),  # 驱动配置，UI 不改
+        # 驱动配置：显式带用 payload，否则保留原值（UI 不改）；models 声明契约必填 selector
+        "selector": str(models.get("selector") or old.get("selector") or ""),
         "meta": meta_out,
     }
     _write_platforms(raw)
@@ -340,6 +341,7 @@ def platform_options(key: str) -> dict:
             "default": cfg.get("default") or "",
             "maintained": list(cfg.get("maintained") or []),
             "selector": cfg.get("selector") or "",
+            "item_selector": cfg.get("item_selector") or "",
         }
     return out
 
@@ -380,7 +382,10 @@ def save_platform_options(key: str, options: dict) -> dict:
             "list": valid,
             "default": default,
             "maintained": maintained,
-            "selector": old_cfg.get("selector", ""),  # 驱动配置，UI 不改
+            # 驱动配置：显式带（payload）用 payload，否则保留原值（UI 不改）；
+            # single 型契约必填 selector+item_selector，缺任一 reload 契约校验拦（已注册平台严格）。
+            "selector": str(it.get("selector") or old_cfg.get("selector") or ""),
+            "item_selector": str(it.get("item_selector") or old_cfg.get("item_selector") or ""),
         }
     if not new_options:
         raw[key].pop("options", None)

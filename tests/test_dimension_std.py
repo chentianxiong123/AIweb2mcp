@@ -49,7 +49,9 @@ def test_options_roundtrip_type_preserved(plat_data: Path) -> None:
     before = c.PLATFORM_DATA.read_bytes()
     c.save_platform_options(key, {"options": [
         {"name": "搜索范围", "type": "single", "list": ["全网", "文库"],
-         "default": "全网", "maintained": ["全网"]},
+         "default": "全网", "maintained": ["全网"],
+         "selector": "[class*='search-kits_search-range']",
+         "item_selector": "[class*='meta-setting-item']:has-text('{value}')"},
         {"name": "深度思考", "type": "toggle", "list": ["开", "关"],
          "default": "关", "maintained": ["开", "关"]},
     ]})

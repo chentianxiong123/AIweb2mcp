@@ -103,7 +103,9 @@ def test_save_options_disabled_default_400(client: TestClient) -> None:
 def test_save_options_valid_persists_type(client: TestClient) -> None:
     r = client.post("/api/platforms/deepseek/options", json={"options": [
         {"name": "思考深度", "type": "single", "list": ["浅", "深"],
-         "default": "浅", "maintained": ["浅", "深"]},
+         "default": "浅", "maintained": ["浅", "深"],
+         "selector": "div.ds-toggle-button",
+         "item_selector": "div.ds-toggle-button:has-text('{value}')"},
         {"name": "联网", "type": "toggle", "list": ["开", "关"],
          "default": "关", "maintained": ["开", "关"]},
     ]})

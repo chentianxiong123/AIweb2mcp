@@ -75,11 +75,19 @@ def registered_platforms() -> list[str]:
 
 
 def _bootstrap() -> None:
-    """内置注册：秘塔（通用驱动）+ 商汤（专属驱动）；归档工厂惰性绑定类。"""
+    """内置注册：全部 9 家生产平台（7 家统一通用驱动 + 秘塔默认 + 商汤专属驱动）。
+
+    7 家主流（doubao/deepseek/kimi/qwen/wenxin/yuanbao/zhipu）发问级实测全部通过，
+    统一用 AsyncWebDriver 通用驱动——显式注册，不靠 default 回退（default 一改就崩）。
+    归档适配器：metaso/sensetime 惰性绑定（_register_archive_adapters）；7 家
+    adapter_factory=None（待探测，B9 未强制，见 docs/archive-design.md）。
+    """
     from core.async_driver import AsyncWebDriver, SenseTimeDriver
 
     register_platform("metaso", AsyncWebDriver, default=True)
     register_platform("sensetime", SenseTimeDriver)
+    for _k in ("doubao", "deepseek", "kimi", "qwen", "wenxin", "yuanbao", "zhipu"):
+        register_platform(_k, AsyncWebDriver)
 
 
 _bootstrap()
