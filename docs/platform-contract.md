@@ -21,6 +21,11 @@
    `core/selectors_sensetime.py` 增改，代码内禁裸写字面量（JS 参数注入）。
 8. **存储/配置/等待/注册单点**：路径与 JSON 只走 `core.store`；`login/enabled`
    只走 `core.state_store`；等待只走 `core.waiting`；平台注册只走 `core.platforms`。
+9. **禁止一切瞬移（全局通用，写死）**：一切点击走 `_human_click`（CDP 缓动轨迹
+   12–22 步 + 微抖，全局 input 锁）；一切打字走可配置拟人节奏（阈值内逐字、
+   区间随机 + 偶发停顿，禁止匀速、禁止固定 delay）；长文粘贴仅限超过阈值时 `fill`。
+   例外仅两类且须注释标明：①`fast_mode`（mock 测试专用）②归档/删除的 JS
+   `dispatchEvent`（图标默认隐藏 + ant-modal 拦截，已实测）。
 
 ## A. 数据契约（`platforms_data.json` → `Provider`，加载即验）
 

@@ -309,7 +309,7 @@ class AsyncWebDriver:
             #   新对话没开、读到旧回答）。改包含匹配，命中「发起新对话」即可。
             btn = self.page.get_by_text(self.p.new_chat_button_text, exact=False).first
             if await btn.count() > 0:
-                await btn.click()
+                await self._human_click(btn)
                 await self._wait_input_ready()
                 return
         except Exception:
@@ -391,9 +391,8 @@ class AsyncWebDriver:
         except Exception as exc:
             raise SelectorError(f"平台 {self.p.key} 未找到模型「{model}」的切换元素: {selector!r}") from exc
         tab = self.page.locator(selector).first
-        # 浏览器级点击 → 全局串行（跨平台并发不打架）
-        async with _input_guard():
-            await tab.click()
+        # 禁止瞬移：走拟人轨迹点击（自带全局锁）
+        await self._human_click(tab)
         await _settle(self.page, 600)
 
     async def set_options(self, options: dict | None) -> None:
@@ -430,12 +429,12 @@ class AsyncWebDriver:
             if cur and cur == str(val).strip():
                 continue
             async with _input_guard():
-                await self.page.locator(open_sel).first.click()
+                await self._human_click(self.page.locator(open_sel).first)
                 await _settle(self.page, 500)
                 item = self.page.locator(item_sel).first
                 if await item.count() == 0:
                     raise SelectorError(f"平台 {self.p.key} 选型「{name}」未找到值「{val}」: {item_sel!r}")
-                await item.click()
+                await self._human_click(item)
             await _settle(self.page, 500)
 
     async def _choose_upload_target(self, kind: str = "doc"):
@@ -668,7 +667,7 @@ class AsyncWebDriver:
                 # 必须真实 locator.click()：JS dispatchEvent 不被 React 接收（实测）
                 try:
                     async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await target.click(timeout=8000)
+                        await self._human_click(target)
                     chooser = await fc.value  # async property，必须 await
                     await chooser.set_files(abs_path)
                 except Exception as e:
@@ -697,7 +696,7 @@ class AsyncWebDriver:
             else:
                 try:
                     async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await target.click(timeout=8000)
+                        await self._human_click(target)
                     chooser = await fc.value
                     await chooser.set_files(payloads)  # type: ignore[arg-type]
                 except Exception as e:
@@ -728,7 +727,7 @@ class AsyncWebDriver:
             else:
                 try:
                     async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await target.click(timeout=8000)
+                        await self._human_click(target)
                     chooser = await fc.value
                     await chooser.set_files(payloads)  # type: ignore[arg-type]  # 同上
                 except Exception as e:
@@ -753,7 +752,7 @@ class AsyncWebDriver:
             else:
                 try:
                     async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await target.click(timeout=8000)
+                        await self._human_click(target)
                     chooser = await fc.value
                     await chooser.set_files(payload)
                 except Exception as e:
@@ -1124,7 +1123,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 continue
             # 前缀匹配（侧边栏截断标题 → 完整 prompt 以它开头）
             if txt and (title.startswith(txt) or txt in title):
-                await el.click()
+                await self._human_click(el)
                 try:
                     await self.page.wait_for_selector(self._STOP, state="hidden", timeout=30000)
                 except Exception:
@@ -1231,7 +1230,7 @@ class SenseTimeDriver(AsyncWebDriver):
             raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {drop_sel!r}")
         # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
         async with _input_guard():
-            await drop.click()
+            await self._human_click(drop)
             await _settle(self.page, 400)
             # ② 点模型项（文本匹配，含 "SenseNova-V6.5-Pro"）
             item_sel = mcfg.get("item_selector", "")
@@ -1240,7 +1239,7 @@ class SenseTimeDriver(AsyncWebDriver):
             item = self.page.locator(f"{item_sel}:has-text('{model}')").first
             if await item.count() == 0:
                 raise SelectorError(f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
-            await item.click()
+            await self._human_click(item)
             await _settle(self.page, 600)
 
     async def set_options(self, options: dict | None) -> None:
@@ -1286,7 +1285,7 @@ class SenseTimeDriver(AsyncWebDriver):
                 if (cur == "on") == target_on:
                     break  # 已是目标态，不用点
                 async with _input_guard():
-                    await loc.click()
+                    await self._human_click(loc)
                 await _settle(self.page, 400)
                 # 商汤「联网」点击会弹出说明浮层，Esc 关闭（挡后续交互）。
                 try:
