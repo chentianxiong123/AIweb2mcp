@@ -376,6 +376,62 @@ class AsyncWebDriver:
         except Exception as exc:
             raise SelectorError(f"平台 {self.p.key} 新对话后输入框未就绪（URL={self.page.url!r}）") from exc
 
+    async def _dismiss_overlays(self, box: Locator) -> None:
+        """点击输入框前先清掉遮挡它的浮层（下拉菜单/气泡/遮罩）。
+
+        文心实测：工具栏「更多」菜单（.more-dropdown-menu）自动弹出后盖住
+        #chat-textarea，Playwright 点击报 "subtree intercepts pointer events"，
+        30s 超时。这里按平台无关方式处理：
+          ① 若输入框中心点被「可见且非输入框祖先」的元素占住 → 判定被挡；
+          ② 按 Escape（关下拉），再点页面左上空白（关遮罩）；
+          ③ 复检，仍被挡才抛错（不静默强点）。
+        """
+        try:
+            bb = await box.bounding_box()
+        except Exception:
+            return
+        if not bb:
+            return
+        tx, ty = bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2
+        for _ in range(3):
+            blocker = await self.page.evaluate(
+                """([x, y]) => {
+                  const el = document.elementFromPoint(x, y);
+                  if (!el) return '';
+                  // 输入框自身或它的后代/祖先不算挡
+                  const inp = document.querySelector('textarea, input, [contenteditable="true"]');
+                  if (inp && (inp === el || inp.contains(el) || el.contains(inp))) return '';
+                  const cs = getComputedStyle(el);
+                  if (cs.display === 'none' || cs.visibility === 'hidden') return '';
+                  return (el.className && el.className.toString ? el.className.toString() : el.tagName).slice(0, 80);
+                }""",
+                [tx, ty],
+            )
+            if not blocker:
+                return
+            try:
+                await self.page.keyboard.press("Escape")
+            except Exception:
+                pass
+            try:
+                await self.page.mouse.click(4, 4)
+            except Exception:
+                pass
+            await asyncio.sleep(0.4)
+        # 复检：还挡着就明确报错
+        still = await self.page.evaluate(
+            """([x, y]) => {
+              const el = document.elementFromPoint(x, y);
+              if (!el) return '';
+              const inp = document.querySelector('textarea, input, [contenteditable="true"]');
+              if (inp && (inp === el || inp.contains(el) || el.contains(inp))) return '';
+              return (el.className && el.className.toString ? el.className.toString() : el.tagName).slice(0, 80);
+            }""",
+            [tx, ty],
+        )
+        if still:
+            raise RuntimeError(f"输入框被浮层遮挡且无法关闭: {still!r}")
+
     async def _human_click(self, box: Locator) -> None:
         """拟人点击：CDP 缓动+微抖轨迹（纯合成，不碰系统鼠标）。
 
@@ -862,6 +918,7 @@ class AsyncWebDriver:
             else:
                 await self.page.keyboard.press("Enter")
             return
+        await self._dismiss_overlays(box)
         await self._human_click(box)
         max_len, _, _ = get_typing()
         if len(text) <= max_len:
