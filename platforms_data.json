@@ -256,7 +256,7 @@
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
-  "send_selector": "",
+  "send_selector": "button[aria-label=\"发送消息\"]",
   "message_list_selector": "[class*=\"message-list-content-container\"]",
   "exclude_selectors": [
    "script",
@@ -274,9 +274,9 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "[class*=\"answer-common-card\"]",
-  "verification_note": "2026-12-16 活会话实测：URL型 /chat/<32hex>；用户问 DIV.question-text-card，回答 SPAN.qk-md-text；adding附件双口（文档含代码/图片独立）；生成信号不能用通用 [loading]（右侧导航 rn-right-navigator-loading-* 常驻可见，会把 wait_answer 永久卡在生成中），改文本稳定判稳 fallback=4。",
+  "verification_note": "2026-12-16：发送键即上传完成证据——button[aria-label=\"发送消息\"] 出现且可用才算附件就绪（带附件时 Enter 被拦，必须点此键）；附件卡 fileBox/fileWrap（note.txt <1KB + 详细总结/摘要）。",
   "user_message_selector": "[class*=\"question-text-card\"]",
-  "upload_box_selector": "input[type=\"file\"]",
+  "upload_box_selector": "",
   "upload_doc_accept": [
    ".pdf",
    ".doc",
@@ -353,7 +353,21 @@
   ],
   "upload_image_box_index": 1,
   "upload_mixed_allowed": false,
-  "last_message_only": true
+  "last_message_only": true,
+  "models": {
+   "list": [
+    "Qwen-快速",
+    "Qwen3.7-Max"
+   ],
+   "default": "Qwen-快速",
+   "maintained": [
+    "Qwen-快速"
+   ],
+   "selector": "div.truncate:has-text('{model}')"
+  },
+  "upload_menu_selector": "[aria-label=\"添加附件\"]",
+  "upload_menu_doc": "text=上传文档",
+  "upload_menu_image": "text=上传图片"
  },
  "zhipu": {
   "name": "智谱清言",

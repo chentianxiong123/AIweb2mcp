@@ -104,6 +104,12 @@ class Provider:
     # 所以不能靠 input[type=file] 直接定位，必须走「真实点击上传框 → 接住 file chooser」。
     # 空 = 该平台未配上传能力（调 upload_file 会明确报 NOT_SUPPORTED）。
     upload_box_selector: str = ""
+    # 菜单两段式上传（千问式）：点触发器展开菜单 → 点对应项才挂出 input。
+    #upload_menu_selector=触发器，upload_menu_doc/image=菜单项选择器（含文本）；
+    # 三者任一为空该路径不启用。静态/直弹 chooser 两路优先于菜单路。
+    upload_menu_selector: str = ""
+    upload_menu_doc: str = ""
+    upload_menu_image: str = ""
     # 平台上传性质（MCP 阶段拦截的唯一依据，缺省 = 未声明该能力）：
     # - upload_doc_accept：文档口后缀白名单（小写带点）。空 = 文档直传不支持。
     # - upload_image_accept：图片口后缀白名单。空 = 图片不支持。
@@ -167,8 +173,10 @@ class Provider:
             errs.append("思考区已声明 toggle/body 但缺 thinking_selector 容器")
         if self.websearch_bar_selector and not self.websearch_content_selector:
             errs.append("联网来源已声明 bar 但缺 websearch_content_selector")
-        if (self.upload_doc_accept or self.upload_image_accept) and not self.upload_box_selector:
-            errs.append("上传已声明白名单但缺 upload_box_selector")
+        if (self.upload_doc_accept or self.upload_image_accept) and not (
+            self.upload_box_selector or self.upload_menu_selector
+        ):
+            errs.append("上传已声明白名单但缺 upload_box_selector/upload_menu_selector")
         return errs
 
 

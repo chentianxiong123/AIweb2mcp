@@ -401,6 +401,17 @@ function onFilesPicked(ev, kind){
 }
 document.getElementById('doc-file').addEventListener('change',e=>onFilesPicked(e,'doc'));
 document.getElementById('img-file').addEventListener('change',e=>onFilesPicked(e,'image'));
+// 拖拽落点（与真实站同款）：drop 到输入区即收文件（图标按钮区同样有效）
+document.getElementById('composer').addEventListener('dragover', e=>{ e.preventDefault(); });
+document.getElementById('composer').addEventListener('drop', e=>{
+  e.preventDefault();
+  const fs = e.dataTransfer && e.dataTransfer.files;
+  if (fs && fs.length) {
+    const fakeEv = {target: {files: [...fs], value: ''}};
+    const isImg = [...fs].every(f=>/image\//.test(f.type||''));
+    onFilesPicked(fakeEv, isImg ? 'image' : 'doc');
+  }
+});
 function submit(){
   const text=(input.textContent||'').trim();
   if(!text) return;

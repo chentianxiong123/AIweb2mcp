@@ -1,29 +1,25 @@
-"""文件上传能力（通用 file chooser 模式）测试。
+"""文件上传能力（拖拽主路径）测试。
 
-覆盖 async_driver.AsyncWebDriver.upload_file 的两条路径：
-1. 静态 input[type=file] 在 DOM → set_input_files 直接设（秘塔式）
-2. 无静态 file input → 真实点击上传框 → expect_file_chooser → set_files（商汤式）
-
-以及失败路径（文件不存在 / 平台未配上传框 / 上传框未出现 / file chooser 未弹出）
-都明确抛 UploadError，不静默。
+覆盖 async_driver 四个上传入口走 _drop_files 拖拽（合成 DataTransfer drop）：
+不再主动走弹窗（file chooser/set_input_files 已降兜底）。
+失败路径（文件不存在/平台未配上传/拖拽未落地）明确抛 UploadError，不静默。
 """
 from __future__ import annotations
 
-import os
 import sys
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 PROJ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJ))
 
-from core.async_driver import AsyncWebDriver
-from core.driver import UploadError
+from core.async_driver import AsyncWebDriver  # noqa: E402
+from core.driver import UploadError  # noqa: E402
 
 
-def _provider(key: str = "sensetime", **over) -> "object":
+def _provider(key: str = "sensetime", **over) -> object:
     from core.config import Provider
 
     raw = {
@@ -46,8 +42,15 @@ def _fake_page() -> tuple[AsyncMock, dict]:
     page = AsyncMock()
     page.wait_for_timeout = AsyncMock()
     page.keyboard = AsyncMock()
-    # 默认无 chip 平台（has_chip=False），_wait_upload_ready 直接过
-    page.evaluate = AsyncMock(return_value=False)
+    # 默认无 chip 平台（has_chip=False），_wait_upload_ready 直接过；
+    # 拖拽脚本（含 DataTransfer/drop）回 dropped 成功，失败脚本回错误哨兵由用例改
+    async def _eval(*args, **kwargs):
+        script = str(args[0]) if args else ""
+        if "DataTransfer" in script:
+            return "dropped:test.txt"
+        return False
+
+    page.evaluate = AsyncMock(side_effect=_eval)
     locs: dict[str, MagicMock] = {}
 
     def _locator(sel: str) -> MagicMock:
@@ -81,10 +84,10 @@ async def _test_static_input_impl() -> None:
     drv = AsyncWebDriver(page, prov)
     f = _write_tmp_file("static.txt")
     await drv.upload_file(str(f))
-    # set_input_files 被调，用了 resolve 的绝对路径
-    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once()
-    # 不走上传框点击路径
-    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
+    # 拖拽主路径被调（evaluate 收到 DataTransfer 脚本）
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
+    # 不走弹窗路径
+    page.locator('input[type="file"]').first.set_input_files.assert_not_awaited()
 
 
 def test_upload_static_file_input() -> None:
@@ -101,33 +104,12 @@ async def _test_chooser_impl() -> None:
     page.locator('input[type="file"]').count = AsyncMock(return_value=0)
     prov = _provider()  # upload_box_selector 已配
     page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
-    # 模拟 expect_file_chooser：返回一个 AsyncMock 上下文，value = chooser mock
-    chooser = AsyncMock()
-    chooser.set_files = AsyncMock()
-
-    class _FC:
-        def __init__(self, page):
-            self.page = page
-            self._val = chooser
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-        # Playwright 的 AsyncEventInfo.value 是 **async property**（须 await）
-        @property
-        async def value(self):
-            return self._val
-
-    page.expect_file_chooser = MagicMock(return_value=_FC(page))
     drv = AsyncWebDriver(page, prov)
     f = _write_tmp_file("chooser.txt")
     await drv.upload_file(str(f))
-    # 真实点击上传框 + chooser.set_files 被调
-    page.locator(prov.upload_box_selector).first.click.assert_awaited_once()
-    chooser.set_files.assert_awaited_once()
+    # 拖拽主路径（不再点框弹 chooser）
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
+    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
 
 
 def test_upload_file_chooser_mode() -> None:
@@ -154,8 +136,13 @@ def test_upload_missing_file_raises() -> None:
 
 async def _test_no_selector_impl() -> None:
     page, _ = _fake_page()
+
+    async def _eval_fail(*args, **kwargs):
+        return "no-dropzone" if "DataTransfer" in str(args[0]) else False
+
+    page.evaluate = AsyncMock(side_effect=_eval_fail)
     page.locator('input[type="file"]').count = AsyncMock(return_value=0)
-    prov = _provider(upload_box_selector="")  # 未配上传框
+    prov = _provider(upload_box_selector="")  # 未配上传框（拖拽不依赖它，但无落点仍失败）
     drv = AsyncWebDriver(page, prov)
     f = _write_tmp_file("nosel.txt")
     with pytest.raises(UploadError):
@@ -170,10 +157,13 @@ def test_upload_no_selector_raises() -> None:
 
 async def _test_box_missing_impl() -> None:
     page, _ = _fake_page()
+
+    async def _eval_fail(*args, **kwargs):
+        return "no-input" if "DataTransfer" in str(args[0]) else False
+
+    page.evaluate = AsyncMock(side_effect=_eval_fail)
     page.locator('input[type="file"]').count = AsyncMock(return_value=0)
     prov = _provider()
-    # 上传框不存在（count=0）
-    page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=0)
     drv = AsyncWebDriver(page, prov)
     f = _write_tmp_file("boxmissing.txt")
     with pytest.raises(UploadError):
@@ -192,14 +182,13 @@ async def _test_chooser_not_raised_impl() -> None:
     prov = _provider()
     page.locator(prov.upload_box_selector).first.count = AsyncMock(return_value=1)
 
-    class _FCErr:
-        async def __aenter__(self):
-            raise TimeoutError("no chooser")
+    async def _eval_fail(*args, **kwargs):
+        script = str(args[0]) if args else ""
+        if "DataTransfer" in script:
+            return "no-dropzone"
+        return False
 
-        async def __aexit__(self, *a):
-            return False
-
-    page.expect_file_chooser = MagicMock(return_value=_FCErr())
+    page.evaluate = AsyncMock(side_effect=_eval_fail)
     drv = AsyncWebDriver(page, prov)
     f = _write_tmp_file("nochooser.txt")
     with pytest.raises(UploadError):
@@ -220,11 +209,9 @@ async def _test_payload_static_impl() -> None:
     page.locator('input[type="file"]').count = AsyncMock(return_value=1)
     prov = _provider()
     drv = AsyncWebDriver(page, prov)
-    payload = {"name": "bundle.txt", "mimeType": "text/plain", "buffer": b"hello"}
     await drv.upload_payload("bundle.txt", b"hello")
-    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once_with(payload)
-    # 不走上传框点击
-    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
+    page.locator('input[type="file"]').first.set_input_files.assert_not_awaited()
 
 
 def test_upload_payload_static() -> None:
@@ -258,10 +245,9 @@ async def _test_payload_chooser_impl() -> None:
 
     page.expect_file_chooser = MagicMock(return_value=_FC())
     drv = AsyncWebDriver(page, prov)
-    payload = {"name": "bundle.txt", "mimeType": "text/plain", "buffer": b"hi"}
     await drv.upload_payload("bundle.txt", b"hi")
-    page.locator(prov.upload_box_selector).first.click.assert_awaited_once()
-    chooser.set_files.assert_awaited_once_with(payload)
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
+    page.locator(prov.upload_box_selector).first.click.assert_not_awaited()
 
 
 def test_upload_payload_chooser() -> None:
@@ -302,7 +288,7 @@ async def _test_payloads_chooser_impl() -> None:
         {"name": "web__index.ts.txt", "mimeType": "text/plain", "buffer": b"b"},
     ]
     await drv.upload_payloads(payloads)
-    chooser.set_files.assert_awaited_once_with(payloads)
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
 
 
 def test_upload_payloads_chooser() -> None:
@@ -321,7 +307,8 @@ async def _test_payloads_static_impl() -> None:
         {"name": "b__x.py.txt", "mimeType": "text/plain", "buffer": b"b"},
     ]
     await drv.upload_payloads(payloads)
-    page.locator('input[type="file"]').first.set_input_files.assert_awaited_once_with(payloads)
+    assert any("DataTransfer" in str(c.args[0]) for c in page.evaluate.await_args_list)
+    page.locator('input[type="file"]').first.set_input_files.assert_not_awaited()
 
 
 def test_upload_payloads_static() -> None:

@@ -10,7 +10,6 @@ import json
 import random
 import re
 import time
-from typing import Any
 
 from playwright.async_api import Locator, Page
 
@@ -450,10 +449,23 @@ class AsyncWebDriver:
         Provider.upload_image_box_index 区分下标（0=文档 1=图片）；静态 input
         平台（秘塔）只有一个口，两类同走静态路径，靠 accept 区分。
         """
-        # 1) 静态 file input 优先（直接 set_input_files，最稳）
+        # 1) 静态 file input 优先（直接 set_input_files，最稳）。
+        #    双 input 并存时按 kind 的 accept 选口，不能无脑取第一个。
         static_in = self.page.locator('input[type="file"]')
         if await static_in.count() > 0:
-            return "static", static_in.first
+            return "static", await self._pick_static_input(static_in, kind)
+
+        # 1.5) 菜单两段式（千问式）：点触发器→点对应项→input 挂载后按 accept 选口。
+        if self.p.upload_menu_selector:
+            item_sel = self.p.upload_menu_image if kind == "image" else self.p.upload_menu_doc
+            if item_sel:
+                await self._human_click(self.page.locator(self.p.upload_menu_selector).first)
+                await _settle(self.page, 400)
+                await self._human_click(self.page.locator(item_sel).first)
+                await _settle(self.page, 400)
+                fresh = self.page.locator('input[type="file"]')
+                if await fresh.count() > 0:
+                    return "static", await self._pick_static_input(fresh, kind)
 
         # 2) 无静态 file input → file chooser 模式
         sel = self.p.upload_box_selector or ""
@@ -471,6 +483,31 @@ class AsyncWebDriver:
                 raise UploadError(f"平台 {self.p.key} 图片口下标 {idx} 超出上传框数量 {n}（页面改版？）")
             return "chooser", box.nth(idx)
         return "chooser", box.first
+
+    async def _pick_static_input(self, loc, kind: str):
+        """在静态 file inputs 里按 kind 的 accept 后缀归属选口（双口并存时）。
+
+        doc 优先含 .txt/.pdf/.docx 者，image 优先纯图片后缀者；判不出取第一个
+        （单口平台语义不变）。只看 accept 字符串，不点不猜。
+        """
+        n = await loc.count()
+        if n <= 1:
+            return loc.first
+        accepts = []
+        for i in range(n):
+            try:
+                accepts.append((await loc.nth(i).get_attribute("accept")) or "")
+            except Exception:
+                accepts.append("")
+        img_only = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg"]
+        doc_mark = [".pdf", ".docx", ".txt", ".md"]
+        for i, acc in enumerate(accepts):
+            a = acc.lower()
+            if kind == "image" and any(s in a for s in img_only) and not any(s in a for s in doc_mark):
+                return loc.nth(i)
+            if kind == "doc" and any(s in a for s in doc_mark):
+                return loc.nth(i)
+        return loc.first
 
     # ================== 会话时序（铁律：先选会话，再传附件） ==================
     # 商汤是单页应用：URL 恒为根路径，选中会话只活在前端状态里。
@@ -590,6 +627,48 @@ class AsyncWebDriver:
                     f"平台 {self.p.key} 上传前未能清干净输入区旧附件（点关闭后仍剩 {left!r}），拒绝继续上传"
                 )
 
+    async def _drop_files(self, files: list[tuple[str, bytes, str]]) -> None:
+        """拖拽上传（全平台主路径，2026-12-16 定死）：合成 DataTransfer 直接 drop。
+
+        弹窗路径（file chooser/set_input_files）不再主动用——拖拽失败明确抛
+        UploadError，不静默回退弹窗。每家落点都是输入容器；芯片出现即由
+        _wait_upload_ready 按完成态契约判定（进行时禁发、超时抛错）。
+        files: [(name, buffer, mime)]，内容走 base64 进页面造 File 避转义。
+        """
+        import base64 as _b64
+
+        payload = [
+            {"name": n, "mime": m, "b64": _b64.b64encode(buf).decode("ascii")} for n, buf, m in files
+        ]
+        r = await self.page.evaluate(
+            """async (items) => {
+              const ce = document.querySelector('[contenteditable="true"], textarea');
+              if (!ce) return 'no-input';
+              // 落点：最近 form > 含 pending-files 的容器（mock）> rounded 祖先 > 上溯三层。
+              // 千问实测落 rounded 容器；mock 的 #composer 监听不在 rounded 祖先上，须冒泡命中。
+              const box = ce.closest('form')
+                || document.getElementById('composer')
+                || ce.closest('div[class*="rounded"]')
+                || ce.parentElement.parentElement.parentElement;
+              if (!box) return 'no-dropzone';
+              const dt = new DataTransfer();
+              for (const it of items) {
+                const bin = atob(it.b64);
+                const bytes = new Uint8Array(bin.length);
+                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                dt.items.add(new File([bytes], it.name, {type: it.mime}));
+              }
+              const opts = {bubbles: true, cancelable: true, dataTransfer: dt};
+              box.dispatchEvent(new DragEvent('dragenter', opts));
+              box.dispatchEvent(new DragEvent('dragover', opts));
+              box.dispatchEvent(new DragEvent('drop', opts));
+              return 'dropped:' + items.map(i => i.name).join(',');
+            }""",
+            payload,
+        )
+        if not str(r).startswith("dropped:"):
+            raise UploadError(f"平台 {self.p.key} 拖拽未落地: {r!r}（无输入容器/无落点）")
+
     async def _wait_upload_ready(self, names: str | list[str], pre_existing: set[str], timeout: float = 60.0) -> None:
         """等新卡片进入完成态。进行时文案在 → 继续等；超时 → UploadError。
 
@@ -660,26 +739,11 @@ class AsyncWebDriver:
             raise UploadError(f"文件不存在: {path!r}")
         abs_path = str(f.resolve())
 
+        data = f.read_bytes()
+
         async def _set() -> None:
-            mode, target = await self._choose_upload_target()
-            if mode == "static":
-                try:
-                    await target.set_input_files(abs_path)
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 静态 file input 设置失败（可能文件类型不在平台 accept 白名单）: {e}"
-                    ) from e
-            else:
-                # 必须真实 locator.click()：JS dispatchEvent 不被 React 接收（实测）
-                try:
-                    async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await self._human_click(target)
-                    chooser = await fc.value  # async property，必须 await
-                    await chooser.set_files(abs_path)
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
-                    ) from e
+            # 主路径：拖拽（全平台统一，弹窗不再主动用）
+            await self._drop_files([(pathlib.Path(abs_path).name, data, "application/octet-stream")])
 
         await self._attach_file(name=pathlib.Path(abs_path).name, set_files=_set)
 
@@ -693,22 +757,9 @@ class AsyncWebDriver:
             raise UploadError(f"平台 {self.p.key} 图片列表为空")
 
         async def _set() -> None:
-            mode, target = await self._choose_upload_target(kind="image")
-            if mode == "static":
-                try:
-                    await target.set_input_files(payloads)  # type: ignore[arg-type]
-                except Exception as e:
-                    raise UploadError(f"平台 {self.p.key} 静态 file input 图片设置失败: {e}") from e
-            else:
-                try:
-                    async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await self._human_click(target)
-                    chooser = await fc.value
-                    await chooser.set_files(payloads)  # type: ignore[arg-type]
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 图片选择未弹出（图片口选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
-                    ) from e
+            await self._drop_files(
+                [(p["name"], p.get("buffer", b""), p.get("mimeType", "application/octet-stream")) for p in payloads]
+            )
 
         await self._attach_file(name=[p["name"] for p in payloads], set_files=_set)
 
@@ -722,49 +773,17 @@ class AsyncWebDriver:
             raise UploadError(f"平台 {self.p.key} 多文件上传列表为空")
 
         async def _set() -> None:
-            mode, target = await self._choose_upload_target()
-            if mode == "static":
-                try:
-                    await target.set_input_files(payloads)  # type: ignore[arg-type]  # FilePayload 形状（dict)，Playwright 类型为 TypedDict
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 静态 file input 多文件设置失败（FilePayload 列表）: {e}"
-                    ) from e
-            else:
-                try:
-                    async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await self._human_click(target)
-                    chooser = await fc.value
-                    await chooser.set_files(payloads)  # type: ignore[arg-type]  # 同上
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 文件未弹出选择器或多文件设置失败"
-                        f"（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
-                    ) from e
+            await self._drop_files(
+                [(p["name"], p.get("buffer", b""), p.get("mimeType", "application/octet-stream")) for p in payloads]
+            )
 
         await self._attach_file(name=[p["name"] for p in payloads], set_files=_set)
 
     async def upload_payload(self, name: str, buffer: bytes, mime: str = "text/plain") -> None:
-        """内存上传（不落盘）：Playwright FilePayload 直传，见 docs/bundler.md。"""
-        payload: Any = {"name": name, "mimeType": mime, "buffer": buffer}  # Playwright FilePayload 形状
+        """内存上传（不落盘）：拖拽直传，见 docs/bundler.md。"""
 
         async def _set() -> None:
-            mode, target = await self._choose_upload_target()
-            if mode == "static":
-                try:
-                    await target.set_input_files(payload)
-                except Exception as e:
-                    raise UploadError(f"平台 {self.p.key} 静态 file input 设置失败（FilePayload）: {e}") from e
-            else:
-                try:
-                    async with self.page.expect_file_chooser(timeout=10000) as fc:
-                        await self._human_click(target)
-                    chooser = await fc.value
-                    await chooser.set_files(payload)
-                except Exception as e:
-                    raise UploadError(
-                        f"平台 {self.p.key} 文件选择未弹出（上传框选择器可能不对）: {self.p.upload_box_selector!r}: {e}"
-                    ) from e
+            await self._drop_files([(name, buffer, mime)])
 
         await self._attach_file(name=name, set_files=_set)
 
