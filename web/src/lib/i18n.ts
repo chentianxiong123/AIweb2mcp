@@ -7,10 +7,8 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'common.save': { zh: '保存', en: 'Save' },
   'common.confirm': { zh: '确定', en: 'Confirm' },
   'common.loading': { zh: '加载中…', en: 'Loading…' },
-  'common.search': { zh: '搜索', en: 'Search' },
   'common.reset': { zh: '重置', en: 'Reset' },
   'common.refresh': { zh: '刷新', en: 'Refresh' },
-  'common.clear': { zh: '清除', en: 'Clear' },
   'common.ofTotal': { zh: '共 {total} 条', en: '{total} total' },
   'common.pageUnit': { zh: '页', en: 'page' },
   'common.prevPage': { zh: '上一页', en: 'Prev' },
@@ -19,10 +17,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'common.lastPage': { zh: '末页', en: 'Last' },
   'common.perPage': { zh: '每页条数', en: 'Per page' },
   'common.perPageOpt': { zh: '{n} 条/页', en: '{n}/page' },
-  'common.sortAsc': { zh: '升序', en: 'Ascending' },
-  'common.sortDesc': { zh: '降序', en: 'Descending' },
-  'common.copy': { zh: '复制', en: 'Copy' },
-  'common.copied': { zh: '已复制', en: 'Copied' },
 
   // 总览
 
@@ -98,7 +92,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'nav.archive': { zh: "归档", en: "Archive" },
   'nav.settings': { zh: "设置", en: "Settings" },
   'tasks.detail': { zh: "任务", en: "Tasks" },
-  'tasks.failed': { zh: "失败", en: "failed" },
   'tasks.searchPh': { zh: "搜下游/平台/模型/错误…", en: "Search downstream/platform/model/error…" },
   'tasks.range': { zh: "全部时间", en: "All time" },
   'tasks.range1h': { zh: "近 1 小时", en: "Last hour" },
@@ -113,11 +106,8 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'tasks.advanced': { zh: "高级筛选", en: "Advanced" },
   'tasks.from': { zh: "从", en: "From" },
   'tasks.to': { zh: "到", en: "To" },
-  'tasks.clientName': { zh: "客户端", en: "Client" },
   'tasks.allClients': { zh: "全部客户端", en: "All clients" },
-  'tasks.model': { zh: "模型", en: "Model" },
   'tasks.allModels': { zh: "全部模型", en: "All models" },
-  'tasks.consumer': { zh: "下游(token)", en: "Downstream (token)" },
   'tasks.allConsumers': { zh: "全部下游", en: "All downstream" },
   'tasks.minDuration': { zh: "最小耗时(秒)", en: "Min duration (s)" },
   'tasks.filtered': { zh: "筛选后", en: "Filtered" },
@@ -134,7 +124,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'tasks.clearDone': { zh: "已删除 {n} 条", en: "Deleted {n}" },
   'tasks.clearFailed': { zh: "清理失败：", en: "Clean failed: " },
   'tasks.onlyFailed': { zh: "只看失败", en: "Failed only" },
-  'tasks.refresh': { zh: "刷新", en: "Refresh" },
   'tasks.errorCol': { zh: "错误", en: "Error" },
   'tasks.loadFailed': { zh: "加载失败：", en: "Load failed: " },
   'tasks.noErrors': { zh: "暂无失败记录 ✓", en: "No failures ✓" },
@@ -146,10 +135,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'tasks.status': { zh: "状态", en: "Status" },
   'tasks.duration': { zh: "耗时", en: "Duration" },
   'tasks.noTasks': { zh: "暂无任务", en: "No tasks" },
-  'tasks.pageOf': { zh: "页 ·", en: "of" },
-  'tasks.rows': { zh: "条", en: "rows" },
-  'tasks.prevPage': { zh: "上一页", en: "Prev" },
-  'tasks.nextPage': { zh: "下一页", en: "Next" },
 
   // OverviewTab
   'overview.platforms': { zh: '平台总数', en: 'Platforms' },
@@ -212,8 +197,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'archive.jobProgress': { zh: '{platform} · 共 {total} · 完成 {done} · 跳过 {skipped} · 失败 {failed}', en: '{platform} · total {total} · done {done} · skipped {skipped} · failed {failed}' },
 
   'archive.partial': { zh: ' · 部分', en: ' · partial' },
-  'archive.thinking': { zh: '思考段', en: 'thinking' },
-  'archive.sources': { zh: '来源', en: 'sources' },
 
   // PlatformDialog
   'plat.loggedInBadge': { zh: '已登录', en: 'Logged in' },
@@ -236,7 +219,6 @@ const DICT: Record<string, { zh: string; en: string }> = {
   'plat.optionNamePrompt': { zh: '选型名称（如：联网）', en: 'Option name (e.g. Web)' },
   'plat.optionValuesPlaceholder': { zh: '值，逗号分隔（如 开, 关）', en: 'Values, comma-separated (e.g. on, off)' },
   'plat.setDefault': { zh: '设为默认模式', en: 'Set as default model' },
-  'plat.default': { zh: '默认', en: 'Default' },
   'plat.descPlaceholder': { zh: '说明（可选）', en: 'Description (optional)' },
   'plat.rename': { zh: '重命名', en: 'Rename' },
   'plat.delete': { zh: '删除', en: 'Delete' },
