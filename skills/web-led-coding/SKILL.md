@@ -45,16 +45,11 @@ description: |
 2. 进入支配循环，每轮 webchat 都传同一个 token（续接，上下文不丢）
 ```
 
-## webchat 参数选择（每轮喂文件时）
+## 文件怎么喂（每轮）
 
-| 场景 | 参数 | 说明 |
-|---|---|---|
-| 小文件（≲15KB） | `prompt` | 文件内容直接内嵌进模板文本 |
-| 大文件（>15KB）/ 二进制 | `files` | `[{name, b64}]` 直传，客户端 b64encode，不占 prompt |
-| 图片 | `images` | `[{name, b64}]` 图片口直传 |
-
+文件一律走 `files`（`[{name, b64}]` 直传，客户端 b64encode，零 token）；图片走 `images`。
 `files`/`images`/`file` 互斥：传了 `files` 就忽略 `file`；`files` 与 `images` 混发按平台白名单拦截。
-平台白名单多数不放行 .py/.ts，服务端自动改名 .txt 直传（`core__login.py.txt`），下游无感。
+平台白名单多数不放行 .py/.ts，服务端自动改名 `.txt` 直传（`core__login.py.txt`），下游无感。
 
 ## 支配循环（每轮一次）
 
