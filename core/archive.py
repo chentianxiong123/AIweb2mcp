@@ -1701,6 +1701,121 @@ class YuanbaoAdapter(BaseAdapter):
         }
 
 
+class DoubaoAdapter(BaseAdapter):
+    """豆包（doubao.com）归档适配器。DOM 版。
+
+    实测（2026-12-16）：
+    - 消息：user=rounded-g-send-msg-bubble（用户气泡）；assistant=消息块内
+      container-*（AI 回答正文）——container-* 被 user/assistant 复用，
+      区分靠**消息块**（user 块含 rounded-g-send-msg-bubble，assistant 块无）
+    - 字节 API 加密（batch_get "不支持编码类型"）不可用——DOM 提取
+    - 列表：不主动拉 API（用户红线：数据巨多绝不碰全部）——DOM 侧边栏
+      a[href*=/chat/] 收集
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "doubao"
+    supported = True
+    chat_url = "https://www.doubao.com/chat/{id}"
+
+    _USER = '[class*="rounded-g-send-msg-bubble"]'
+    _AI = '[class*="container-fBOrXO"],[class*="container-enLQFx"]'
+    _LIST = '[class*="message-list"]'
+
+    async def list_sessions(self, page) -> list[dict]:
+        """DOM 侧边栏 a[href*=/chat/] 收集（不主动 API 拉全）。"""
+        out: dict[str, dict] = {}
+        prev = -1
+        stable = 0
+        while stable < 3:
+            current = await page.evaluate(
+                """() => {
+                    const seen = {};
+                    for (const a of document.querySelectorAll('a[href]')) {
+                        const m = a.href.match(/\\/chat\\/([0-9]+)/);
+                        if (m) seen[m[1]] = {id: m[1], title: a.innerText?.trim() || a.textContent?.trim() || ''};
+                    }
+                    return seen;
+                }"""
+            )
+            if len(current) > prev:
+                out.update(current)
+                prev = len(current)
+                stable = 0
+            else:
+                stable += 1
+            await page.mouse.wheel(0, 6000)
+            await page.wait_for_timeout(1200)
+        return list(out.values())
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """DOM 提取消息块（user=rounded-g-send-msg-bubble；assistant=container-* 无 user）。"""
+        await page.goto(self.chat_url.format(id=sid), wait_until="domcontentloaded", timeout=45000)
+        # 等消息渲染
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            n = await page.evaluate(f"document.querySelectorAll('{self._LIST}').length")
+            if n > 0:
+                break
+            await asyncio.sleep(0.8)
+        await page.wait_for_timeout(3000)
+        messages = await page.evaluate(
+            """() => {
+                const out = [];
+                // DOM 顺序遍历：user（气泡）→ assistant 段落（container-enLQFx）→
+                // 合并相邻 assistant 段落（user 之间的段落 = 同一回答）
+                const userSet = new Set();
+                for (const u of document.querySelectorAll('[class*="rounded-g-send-msg-bubble"]')) {
+                    const t = (u.innerText || '').trim();
+                    if (t) userSet.add(t);
+                }
+                // 按 DOM 顺序收集 user/assistant 段落（enLQFx 内层正文）
+                const items = [];
+                const seenAi = new Set();
+                for (const c of document.querySelectorAll('[class*="container-enLQFx"]')) {
+                    const t = (c.innerText || '').trim();
+                    if (!t) continue;
+                    if (userSet.has(t)) { items.push({role: 'user', content: t}); continue; }
+                    if (seenAi.has(t)) continue;
+                    if (/下载豆包电脑版|在此处拖放文件|AI 生成可能有误/.test(t)) continue;
+                    seenAi.add(t);
+                    items.push({role: 'assistant', content: t});
+                }
+                // 合并相邻 assistant（同一回答段落）
+                for (const it of items) {
+                    if (it.role === 'assistant' && out.length && out[out.length - 1].role === 'assistant') {
+                        out[out.length - 1].content += '\\n' + it.content;
+                    } else {
+                        out.push({role: it.role, content: it.content});
+                    }
+                }
+                return out;
+            }"""
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": [
+                {"role": m["role"], "content": m["content"], "sources": [], "ts": ""} for m in messages
+            ],
+            "extraction": {
+                "source": "dom",
+                "strategy": "消息块提取（user气泡+assistant container）",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -1741,6 +1856,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("yuanbao", AsyncWebDriver, YuanbaoAdapter)
+    if get_archive_adapter_factory("doubao") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("doubao", AsyncWebDriver, DoubaoAdapter)
 
 
 _register_archive_adapters()
