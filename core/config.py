@@ -143,12 +143,25 @@ class Provider:
         # 生成判定：两条路必须显式其一
         if not self.generating_selector and not self.fallback_stable_rounds:
             errs.append("生成判定缺失: generating_selector 与 fallback_stable_rounds 至少配一个")
+        # 答案提取策略（A4b）：直取 answer_selector 或切分 last_message_only 二选一显式
+        if not self.answer_selector and not self.last_message_only:
+            errs.append("提取策略缺失: answer_selector 与 last_message_only 至少声明一个")
         # 能力面结构完整性（声明了就必须完整）
         if self.models:
             if not self.models.get("list"):
                 errs.append("models 已声明但缺 list")
             if not self.models.get("default"):
                 errs.append("models 已声明但缺 default")
+            if not self.models.get("selector"):
+                errs.append("models 已声明但缺 selector（切换元素，含 {model} 占位）")
+        for opt_name, cfg in (self.options or {}).items():
+            if (cfg.get("type") or "") == "single" and (not cfg.get("selector") or not cfg.get("item_selector")):
+                errs.append(f"选型「{opt_name}」single 型缺 selector/item_selector")
+        # 思考区 / 联网来源三件组（声明即完整，见 platform-contract A5）
+        if (self.thinking_toggle_selector or self.thinking_body_selector) and not self.thinking_selector:
+            errs.append("思考区已声明 toggle/body 但缺 thinking_selector 容器")
+        if self.websearch_bar_selector and not self.websearch_content_selector:
+            errs.append("联网来源已声明 bar 但缺 websearch_content_selector")
         if (self.upload_doc_accept or self.upload_image_accept) and not self.upload_box_selector:
             errs.append("上传已声明白名单但缺 upload_box_selector")
         return errs

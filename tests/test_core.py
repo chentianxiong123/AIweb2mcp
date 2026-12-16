@@ -63,13 +63,14 @@ def test_provider_contract_validate():
 
     ok = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
                   message_list_selector="[class*=msg]", user_message_selector="[class*=q]",
-                  logged_out_selector="text=登录",
+                  logged_out_selector="text=登录", last_message_only=True,
                   conversation_id_pattern=r"/chat/(\d+)", conversation_url_fmt="{base}/chat/{id}",
                   generating_selector="[class*=loading]")
     assert ok.validate(session_by_url=True) == []
     # 缺 observer 发送确认选择器 → 必报（秘塔事故规则）
     bad = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
                    message_list_selector="[class*=msg]", logged_out_selector="text=登录",
+                   last_message_only=True,
                    conversation_id_pattern=r"/chat/(\d+)", conversation_url_fmt="{base}/chat/{id}",
                    generating_selector="[class*=loading]")
     assert any("user_message_selector" in e for e in bad.validate())
@@ -78,6 +79,7 @@ def test_provider_contract_validate():
     # 登录双空必报
     no_login = Provider(key="t", name="T", url="https://x/", input_selector="textarea",
                         message_list_selector="[class*=msg]", user_message_selector="[class*=q]",
+                        last_message_only=True,
                         generating_selector="[class*=loading]")
     assert any("登录" in e for e in no_login.validate(session_by_url=False))
 

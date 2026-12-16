@@ -171,6 +171,16 @@ async def ask_llm_async(
                 # 让主流程走 resume(cid) 按会话标识续接
                 result_url = page.url if drv.session_by_url else ""
 
+                # URL 型平台首问后必须拿到会话 id——拿不到就是配置/形态不符
+                # （如千问 conversation_url_fmt 猜错），明确报错不静默绑空，
+                # 否则下一轮续接必然新会话、下游被骗（续接第一）。
+                if drv.session_by_url and not result_cid:
+                    raise RuntimeError(
+                        f"平台 {platform} 首问后 URL 未出现会话 id"
+                        f"（pattern={provider.conversation_id_pattern!r}，当前 URL={page.url!r}），"
+                        "配置与平台实际形态不符，请核对 conversation_id_pattern/conversation_url_fmt"
+                    )
+
                 scheduler.commit(platform)
                 if result_cid:
                     # 平台/模式保持握手时的绑定（传空 = 不改）

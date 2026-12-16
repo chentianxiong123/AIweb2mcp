@@ -64,17 +64,42 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
 
 两者皆空 → 不合规。observer 三步不可省（见 B4）。
 
+### A4b. 答案提取策略（声明走哪条，禁止含糊）
+
+回答读取有两条路径，配置必须显式选一条（运行时不猜）：
+
+| 路径 | 配置 | 语义 |
+|---|---|---|
+| 直取结果区 | `answer_selector`（非空） | 直接读结果区最后节点（思考区/工具栏不混入）；等其挂载最多 ~3s（流式先出文本后挂容器） |
+| 消息区切分 | `last_message_only` + `exclude_selectors` | 从消息区文本里按 prompt 切分答案；`last_message_only=true` 只取最后一节点（多轮同构，如秘塔/豆包）；`exclude_selectors` 剔除建议区/工具栏噪声 |
+
+- `answer_selector` 非空优先走直取；为空走切分。两条至少选一（都空等于没声明提取策略 → 不合规）。
+- `anchor_normalize=true`（默认）：归一化空白 + 去空括号；平台答案有特殊锚点污染时可关。
+- `answer_max_len`：答案截断上限（默认 4000，搜索类平台可放宽到 6000）。
+
 ### A5. 能力面（可选声明，声明即完整）
 
 缺省 = 未声明该能力，运行时明确报错、不静默跳过：
 
 | 能力 | 字段组 | 声明完整性 | 未声明时运行时 |
 |---|---|---|---|
-| 模型档 | `models{list, default, maintained?, selector}` | 声明了必须含 `list`+`default` | `NOT_MAINTAINED`/跳过（set_model 收 None） |
-| 选型维度 | `options{维度: {type, list, default, maintained?, selector/item_selector}}` | `type` 必填（toggle/single）；toggle 关不入快照 | 不动作 |
+| 模型档 | `models{list, default, maintained?, selector}` | 声明了必须含 `list`+`default`+`selector`（含 `{model}` 占位）；`maintained` 缺省 = 全维护 | `NOT_MAINTAINED`/跳过（set_model 收 None） |
+| 选型维度 | `options{维度: {type, list, default, maintained?, selector/item_selector}}` | `type` 必填（toggle/single）；single 型必填 `selector`+`item_selector`（含 `{value}`）；toggle 型子类自理 | 不动作 |
 | 上传 | `upload_box_selector` + `upload_doc_accept`/`upload_image_accept`（后缀白名单，小写带点）+ `upload_image_box_index`（图片口下标或 null）+ `upload_mixed_allowed`（缺省 false） | 任一白名单非空 → `upload_box_selector` 必填 | `UploadError`/`UPLOAD_REJECTED`（MCP 阶段拦截） |
+| 思考区 | `thinking_selector` / `thinking_toggle_selector` / `thinking_body_selector` | 三件一组：声明思考区则容器必填；toggle 空 = 默认展开不需点；body 空 = 容器即正文 | 不嗅探思考区 |
+| 联网来源 | `websearch_bar_selector` / `websearch_content_selector` / `websearch_ref_selector` | 三件一组：条(content) 必填；bar 空 = 默认展开；ref 空 = 只取标题不取 URL | 不嗅探来源 |
 
 能力结构细则见 `docs/platform-models-paradigm.md`（维度/互斥冻结范式）。
+
+### A5b. 输入与发送策略
+
+| 字段 | 语义 | 规范 |
+|---|---|---|
+| `input_selector` | 打字入口 | 多 textarea 平台用 `[contenteditable="true"]` 或具体 id/class；`pick_largest_input=true` 时在候选中取面积最大者（兜底策略，显式声明） |
+| `send_selector` | 发送按钮 | 空 = 键盘 Enter 提交（商汤/秘塔实测路径）；非空 = 点该按钮。禁止“按钮点了没反应还假装发送”——必须验证 prompt 落库（B4） |
+| `pick_largest_input` | 多输入框择优 | 有多个候选输入框时是否按面积择优；单输入平台填 false |
+| `new_chat_button_text` + `new_chat_shortcut` | 新会话入口 | 文本命中优先（包含匹配）；点不到走快捷键（Control 约定，macOS 自动 Meta）；两者皆失效 → `SelectorError`，禁止在旧会话偷发（续接第一） |
+| `fast_mode` | mock 快速模式 | 仅测试用（关拟人延迟+稳定轮数）；真实平台必须 false |
 
 ### A6. 选择器写法规范
 

@@ -81,7 +81,7 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "verification_note": "未验证（2026-12-15 探针：页面证书错误 ERR_ECH_FALLBACK_CERTIFICATE_INVALID，DOM 未摸）——user_message_selector 等待登录态下只读实测后回填。"
+  "verification_note": "2026-12-16：项目 profile 内扫码登录完成（localStorage access_token/refresh_token，cookie 仅8条非登录凭据）；user_message_selector 待只读历史会话补探。"
  },
  "qwen": {
   "name": "通义千问",
@@ -109,23 +109,24 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "verification_note": "未验证（2026-12-15 登录态在，但首页最近对话区无可点历史条目）——有历史会话后只读补探 user_message_selector。"
+  "verification_note": "2026-12-16 实测：URL 型 /chat/<32hex>；会话页 SPA 慢渲染（约16s 到 complete），goto 需容忍晚到；用户气泡 SPAN.qk-markdown-text（与回答共用 markdown 类，靠位置区分轮次）。续接实测通过（7737 会话复访渲染出问答）。上传/模型切换未探。",
+  "user_message_selector": "[class*=\"qk-markdown-text\"]"
  },
  "zhipu": {
   "name": "智谱清言",
-  "url": "https://chatglm.cn/",
+  "url": "https://original.chatglm.cn/",
   "input_selector": "textarea",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "message_list_selector": "[class*=\"chat-list__message-row\" i]",
+  "message_list_selector": "[class*=\"conversation-list\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
   ],
-  "generating_selector": "[class*=\"loading\" i]",
+  "generating_selector": "[class*=\"search-loading-container\"], [class*=\"advance-thinking\"]:not([class*=\"done\"])",
   "anchor_normalize": true,
   "answer_max_len": 4000,
   "fallback_stable_rounds": 4,
@@ -133,11 +134,12 @@
   "ready_selector": "textarea",
   "conversation_id_pattern": "cid=([0-9a-f]+)",
   "conversation_url_fmt": "{base}/main/alltoolsdetail?lang=zh&cid={id}",
-  "logged_in_selector": "[class*=\"sidebar-avatar\"]",
-  "logged_out_selector": "",
-  "answer_selector": "",
+  "logged_in_selector": "",
+  "logged_out_selector": "text=登录",
+  "answer_selector": "[class*=\"markdown-body\"]",
   "last_message_only": true,
-  "verification_note": "未验证（2026-12-15：项目 profile 内未登录，页面有登录按钮）——登录后只读历史会话补探 user_message_selector。"
+  "verification_note": "2026-12-16 老版实测(original.chatglm.cn)：会话URL /main/alltoolsdetail?lang=zh&cid=<hex>；消息区 conversation-list，行 conversation-item，用户问 question-txt，回答 markdown-body(md-body)，思考区 advance-thinking(思考结束=done)；生成信号 search-loading-container。首问+6280s？7740 已验抄回。上传/模型切换未探。",
+  "user_message_selector": "[class*=\"question-txt\"]"
  },
  "yuanbao": {
   "name": "腾讯元宝",

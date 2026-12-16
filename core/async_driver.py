@@ -331,14 +331,17 @@ class AsyncWebDriver:
 
         取代旧的固定 wait_for_timeout(2000)——那是猜时间，网慢不够/网快浪费。
         输入框可见+可输入 = 新对话页就绪的可靠特征，与网速无关。
+        等不到就抛 SelectorError（开不出新会话必须说清，禁止吞掉后在旧会话里
+        偷发提问——续接第一）。
         """
+        box = await self.pick_input()
+        if box is None:
+            raise SelectorError(f"平台 {self.p.key} 新对话后未找到聊天输入框（selector={self.p.input_selector!r}）")
         try:
-            box = await self.pick_input()
-            if box is not None:
-                await box.wait_for(state="visible", timeout=10000)
-                await _wait_until(lambda: box.is_enabled(), timeout=5.0, stage="等输入框可用")
-        except Exception:
-            pass
+            await box.wait_for(state="visible", timeout=10000)
+            await _wait_until(lambda: box.is_enabled(), timeout=5.0, stage="等输入框可用")
+        except Exception as exc:
+            raise SelectorError(f"平台 {self.p.key} 新对话后输入框未就绪（URL={self.page.url!r}）") from exc
 
     async def _human_click(self, box: Locator) -> None:
         """拟人点击：CDP 缓动+微抖轨迹（纯合成，不碰系统鼠标）。
@@ -803,8 +806,22 @@ class AsyncWebDriver:
         await self.goto_session(url)
 
     async def goto_session(self, url: str) -> None:
-        await self.page.goto(url, wait_until="domcontentloaded")
         ready = selector_candidates(self.p.ready_selector)
+        try:
+            await self.page.goto(url, wait_until="domcontentloaded")
+        except Exception:
+            # 慢 SPA（如千问）domcontentloaded 迟迟不到会先抛超时——导航本身已
+            # commit（URL 已变），改为事件驱动等 ready 选择器到达即算就绪。
+            # 只有 ready 也到不了才让原本的失败路径继续（session_alive 会判失效）。
+            if ready:
+                try:
+                    await self.page.wait_for_selector(
+                        " | ".join(f"{s} >> visible=true" for s in ready), state="visible", timeout=20000
+                    )
+                except Exception:
+                    pass
+            else:
+                raise
         if ready:
             try:
                 await self.page.wait_for_selector(
@@ -848,7 +865,9 @@ class AsyncWebDriver:
             return False
 
         try:
-            await _wait_until(_rendered, timeout=4.0, stage="等会话消息区渲染")
+            # 慢 SPA（千问约 16s 才渲染到 complete）：4s 太短必误判会话失效。
+            # 拉到与页面加载语义一致的上限，消息区一非空立即返回（事件驱动）。
+            await _wait_until(_rendered, timeout=30.0, stage="等会话消息区渲染")
             return True
         except TimeoutError:
             return False  # 等多久了仍空 → 真失效
