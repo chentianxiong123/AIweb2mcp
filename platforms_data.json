@@ -25,7 +25,94 @@
   "logged_out_selector": "text=登录",
   "answer_selector": "",
   "user_message_selector": "[class*=\"rounded-g-send-msg-bubble\"]",
-  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 rounded-g-send-msg-bubble；输入 [contenteditable]。未发测试问、未测上传/模型切换；conversation_url_fmt={base}/{id} 与 pattern /chat/(\\d+) 待发问后复核。"
+  "verification_note": "2026-12-16 只读历史会话实测：URL型 /chat/<数字>；模型档 快速/专家（输入框上方按钮）；上传=两个静态input[type=file](multiple)，单口通吃（文档+代码+图片同口，无双口），故 mixed=true、image_box_index=null；用户气泡 rounded-g-send-msg-bubble；输入 tiptap ProseMirror。静态口的精确命中顺序（先文档口还是代码口）待发问复核。",
+  "models": {
+   "list": [
+    "快速",
+    "专家"
+   ],
+   "default": "快速",
+   "selector": "button:has-text('{model}')"
+  },
+  "upload_box_selector": "input[type=\"file\"]",
+  "upload_doc_accept": [
+   ".pdf",
+   ".txt",
+   ".csv",
+   ".docx",
+   ".doc",
+   ".xlsx",
+   ".xls",
+   ".pptx",
+   ".ppt",
+   ".md",
+   ".mobi",
+   ".epub",
+   ".py",
+   ".java",
+   ".js",
+   ".ts",
+   ".c",
+   ".cpp",
+   ".h",
+   ".hpp",
+   ".cc",
+   ".cxx",
+   ".html",
+   ".css",
+   ".php",
+   ".rb",
+   ".pl",
+   ".sh",
+   ".bash",
+   ".swift",
+   ".kt",
+   ".kts",
+   ".ktm",
+   ".go",
+   ".dart",
+   ".scala",
+   ".cs",
+   ".aspx",
+   ".xaml",
+   ".vue",
+   ".mod",
+   ".proto",
+   ".tsx",
+   ".jsx",
+   ".rs",
+   ".json",
+   ".yaml",
+   ".yml",
+   ".xml",
+   ".env",
+   ".config",
+   ".properties",
+   ".ini",
+   ".toml",
+   ".plist",
+   ".markdown",
+   ".adoc",
+   ".feature",
+   ".sum",
+   ".bat",
+   ".cmd",
+   ".ps1",
+   ".vbs",
+   ".lua",
+   ".vmx",
+   ".vbox",
+   ".dockerfile"
+  ],
+  "upload_image_accept": [
+   ".png",
+   ".jpeg",
+   ".jpg",
+   ".webp"
+  ],
+  "upload_image_box_index": null,
+  "upload_mixed_allowed": true,
+  "last_message_only": true
  },
  "deepseek": {
   "name": "DeepSeek",
@@ -53,12 +140,76 @@
   "logged_out_selector": "text=登录",
   "answer_selector": "",
   "user_message_selector": "[class*=\"ds-collapsible-text\"]",
-  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 DIV.ds-collapsible-text（内含 span 文本），消息区 ds-virtual-list-visible-items。未发测试问、未测上传/模型切换。"
+  "verification_note": "2026-12-16 只读历史会话实测：URL型 /a/chat/s/<uuid>；模型无档位切换（options 两 toggle：深度思考/智能搜索，ds-toggle-button，默认关）；思考区在 ds-message 内“已思考（用时 N 秒）”；上传单静态口 accept 海量后缀（文档+图片+代码同口，multiple），故 mixed=true。用户气泡 ds-collapsible-text。代码类后缀(.py/.ts 等)在 accept 内。",
+  "options": {
+   "深度思考": {
+    "type": "toggle",
+    "list": [
+     "开",
+     "关"
+    ],
+    "default": "关",
+    "maintained": [
+     "开",
+     "关"
+    ],
+    "selector": "div.ds-toggle-button:has-text('深度思考')"
+   },
+   "联网搜索": {
+    "type": "toggle",
+    "list": [
+     "开",
+     "关"
+    ],
+    "default": "关",
+    "maintained": [
+     "开",
+     "关"
+    ],
+    "selector": "div.ds-toggle-button:has-text('智能搜索')"
+   }
+  },
+  "thinking_selector": "div.ds-message",
+  "last_message_only": true,
+  "upload_box_selector": "input[type=\"file\"]",
+  "upload_doc_accept": [
+   ".pdf",
+   ".txt",
+   ".md",
+   ".csv",
+   ".tsv",
+   ".html",
+   ".json",
+   ".log",
+   ".doc",
+   ".docx",
+   ".ppt",
+   ".pptx",
+   ".xls",
+   ".xlsx",
+   ".epub",
+   ".mobi"
+  ],
+  "upload_image_accept": [
+   ".png",
+   ".jpg",
+   ".jpeg",
+   ".svg",
+   ".svgz",
+   ".bmp",
+   ".gif",
+   ".webp",
+   ".ico",
+   ".avif",
+   ".tiff"
+  ],
+  "upload_image_box_index": null,
+  "upload_mixed_allowed": true
  },
  "kimi": {
   "name": "Kimi",
   "url": "https://www.kimi.com/",
-  "input_selector": "[contenteditable=\"true\"]",
+  "input_selector": "[class*=\"chat-input-editor\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
   "new_chat_button_text": "新对话",
@@ -81,7 +232,13 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "verification_note": "2026-12-16：项目 profile 内扫码登录完成（localStorage access_token/refresh_token，cookie 仅8条非登录凭据）；user_message_selector 待只读历史会话补探。"
+  "verification_note": "2026-12-16 只读首页实测：URL型 /chat/<uuid>；输入 chat-input-editor；静态隐藏 input[type=file](multiple, accept空=任意)；上传触发器 toolkit-trigger-btn(上传文件/查看更多工具)。无历史会话可读，user_message_selector/模型档/思考区未测。accept空不当白名单，放行待发问验证后回填。",
+  "upload_box_selector": "input[type=\"file\"]",
+  "upload_doc_accept": [],
+  "upload_image_accept": [],
+  "upload_image_box_index": null,
+  "upload_mixed_allowed": false,
+  "last_message_only": true
  },
  "qwen": {
   "name": "通义千问",
@@ -167,7 +324,8 @@
   "logged_out_selector": "[class*=\"nick-info-name\"]:has-text(\"未登录\")",
   "answer_selector": "",
   "user_message_selector": "[class*=\"agent-chat__bubble--human\"]",
-  "verification_note": "2026-12-15 只读历史会话实测：用户气泡 agent-chat__bubble--human（human 标记区分 user/ai）；输入 [contenteditable]。未发测试问、未测上传/模型切换。"
+  "verification_note": "2026-12-16 只读历史会话实测：URL型 /chat/<id>/<hash>；输入 .ql-editor；用户气泡 agent-chat__bubble--human；工具行含 深度研究/PPT生成/写作/语音（选型类，非模型档）；无静态file input，上传走 icon-upload 点击弹框（accept待点开实测，现按未声明拦截）；模型选择在左上触发器未展开实测。思考区 hyc-component-deep-search-agent__think 存在。",
+  "last_message_only": true
  },
  "metaso": {
   "name": "秘塔AI搜索",
@@ -380,11 +538,18 @@
   "answer_selector": "[class*=\"marklang-paragraph\"]",
   "last_message_only": true,
   "user_message_selector": "[class*=\"cs-question-pure-text\"]",
-  "verification_note": "2026-12-15 只读已有会话实测（search/<数字id>，URL 型）：输入 #chat-textarea，回答 P.marklang-paragraph，用户气泡 cs-question-pure-text；生成信号 cosd-markdown-loading。未单独发测试问验证发送按钮（Enter 已实测发送成功）；上传/模型切换未探。",
+  "verification_note": "2026-12-16 复探：输入 #chat-textarea；发送=表单 submit（空文本禁用）；会话URL /search/<数字>（URL型）；回答 P.marklang-paragraph，用户气泡 cs-question-pure-text；模式仅「对话」一档可用（任务未测），无思考区/无搜索来源选择器实测——思考与来源走正文内标记。上传入口 ci-merge-upload-wrapper 存在但静态 file 不在DOM，accept/multiple 待点开实测，现按未声明（[]）拦截。",
   "upload_box_selector": null,
   "upload_doc_accept": [],
   "upload_image_accept": [],
   "upload_image_box_index": null,
-  "upload_mixed_allowed": false
+  "upload_mixed_allowed": false,
+  "models": {
+   "list": [
+    "对话"
+   ],
+   "default": "对话",
+   "selector": ".ci-input-mode-item:has-text('{model}')"
+  }
  }
 }
