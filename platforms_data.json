@@ -274,8 +274,8 @@
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
   "answer_selector": "",
-  "verification_note": "2026-12-16 实测：URL型 /chat/<32hex>，慢SPA约16s渲染；添加附件双口（上传文档含代码后缀 / 上传图片独立，multiple）；模型显示 Qwen2628/Qwen-快速（档位菜单未展开，按单档不声明）；用户气泡 qk-markdown-text。",
-  "user_message_selector": "[class*=\"qk-markdown-text\"]",
+  "verification_note": "2026-12-16 活会话实测：用户问 DIV.question-text-card（旧 qk-markdown-text 是回答侧），回答 SPAN.qk-md-text；URL /chat/<32hex>。续接失败旧因：current_cid 等 URL id 时机（慢SPA）+池 cid 空静默新开，已加硬拒绝（calls>0 且 cid空→拒绝）。",
+  "user_message_selector": "[class*=\"question-text-card\"]",
   "upload_box_selector": "input[type=\"file\"]",
   "upload_doc_accept": [
    ".pdf",

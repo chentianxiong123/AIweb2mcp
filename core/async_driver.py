@@ -855,7 +855,9 @@ class AsyncWebDriver:
             return bool(re.search(self.p.conversation_id_pattern, self.page.url))
 
         try:
-            await _wait_until(_url_has_id, timeout=15.0, stage="等会话 URL 出现 id")
+            # 慢 SPA（千问约 16s 才渲染完、URL 跳转晚）：等 id 的窗口必须覆盖渲染周期，
+            # 否则首问后读到空 cid 会绑空、下一轮必然新开（续接事故根因）。
+            await _wait_until(_url_has_id, timeout=30.0, stage="等会话 URL 出现 id")
         except TimeoutError:
             return ""  # URL 模式无 id（子类自理）：按契约返回空，不臆造
         m = re.search(self.p.conversation_id_pattern, self.page.url)
