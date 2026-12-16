@@ -49,12 +49,22 @@ from core.lock import ProfileLock
 
 def test_load_providers():
     ps = load_providers()
-    assert len(ps) == 10
+    assert len(ps) == 9
     assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "zhipu", "yuanbao",
-                       "metaso", "sensetime", "wenxin", "jimmy"}
+                       "metaso", "sensetime", "wenxin"}
     for key, p in ps.items():
         assert p.url.startswith("http"), f"{key} url"
         assert p.name, f"{key} name"
+    # Jimmy 是纯测试靶场（tests/jimmy_target.json）：不在生产面、不进管理台/MCP
+    import json as _json
+    from pathlib import Path as _P
+
+    from core.config import Provider as _Provider
+
+    _j = _json.loads((_P(__file__).parent / "jimmy_target.json").read_text(encoding="utf-8"))["jimmy"]
+    _p = _Provider.from_json("jimmy", _j)
+    assert _p.validate(session_by_url=True) == []
+    assert "jimmy" not in ps
 
 
 def test_provider_contract_validate():
