@@ -558,6 +558,15 @@ def set_archive_delay(ms: int) -> None:
     _update(archive_page_delay_ms=int(max(0, ms)))
 
 
+def get_api_request_delay() -> int:
+    """归档 API 版每请求限速间隔（毫秒）。0=关闭。默认 1000ms。"""
+    return max(0, int(_settings().get("api_request_delay_ms", 1000)))
+
+
+def set_api_request_delay(ms: int) -> None:
+    _update(api_request_delay_ms=int(max(0, ms)))
+
+
 def get_timeout() -> float:
     """等回答超时（秒）。"""
     return float(_settings().get("timeout", 180.0))

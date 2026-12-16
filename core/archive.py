@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from core.browser_spec import persistent_context_kwargs
-from core.config import DATA_DIR, Provider, get_archive_delay, get_provider
+from core.config import DATA_DIR, Provider, get_api_request_delay, get_archive_delay, get_provider
 from core.selectors_sensetime import (
     MARKDOWN_TEXT,
     MSG_CONTAINER,
@@ -107,6 +107,13 @@ class BaseAdapter:
     async def fetch_session(self, page, sid: str) -> dict:
         raise NotImplementedError
 
+    async def _api_delay(self) -> None:
+        """API 版每请求限速（防风控）。DOM 版（点击/滚动/渲染）本来就慢，
+        不用调；仅 API 版 _fetch/_api_fetch 开头调用。0=关闭。"""
+        delay = get_api_request_delay() / 1000.0
+        if delay > 0:
+            await asyncio.sleep(delay)
+
     async def iter_sessions(self, page):
         """默认实现：两段式（列表 → 逐个详情）组合成流。
 
@@ -137,6 +144,7 @@ class MetasoAdapter(BaseAdapter):
 
         每个请求前先限速（宁可慢也不要快）。
         """
+        await self._api_delay()
         res = await page.evaluate(
             """async (path) => {
                 const r = await fetch(path, {credentials: 'include'});
@@ -690,6 +698,7 @@ class QwenAdapter(BaseAdapter):
 
     async def _api_fetch(self, page, path: str) -> Any:
         """页面内 fetch（同源、带 cookie + Bearer + source + version）。"""
+        await self._api_delay()
         ver = await self._version(page)
         res = await page.evaluate(
             """async (args) => {
@@ -860,6 +869,7 @@ class QwenCNAdapter(BaseAdapter):
 
     async def _fetch(self, page, path: str, method: str = "GET", body: Any = None) -> Any:
         """跨域页面内 fetch（cookie 认证）。"""
+        await self._api_delay()
         ut = await self._query(page)
         url = f"{self._API}{path}"
         sep = "&" if "?" in path else "?"
@@ -998,6 +1008,7 @@ class KimiAdapter(BaseAdapter):
 
     async def _api_post(self, page, path: str, body: Any) -> Any:
         """页面内 fetch + Bearer（localStorage access_token）。"""
+        await self._api_delay()
         res = await page.evaluate(
             """async (args) => {
                 const [path, body] = args;
@@ -1312,6 +1323,7 @@ class WenxinAdapter(BaseAdapter):
 
     async def _fetch_history(self, page, token: str, rn: int = 20) -> dict:
         """GET history/list → historyData（每个键一个会话对象）。"""
+        await self._api_delay()
         res = await page.evaluate(
             """async (url) => {
                 const r = await fetch(url, {credentials: 'include'});

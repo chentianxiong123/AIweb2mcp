@@ -46,6 +46,10 @@ class Settings(BaseModel):
     # 归档慢速：每个会话提取之间的固定间隔（毫秒）。参考项目 1200ms；
     # 数据巨多/怕风控时调大（绝不并发打，单归档串行 + 此间隔）。
     archive_page_delay_ms: int = Field(default=1500, ge=0, le=30000)
+    # 归档 API 版每请求限速：每个 API 请求之间的固定间隔（毫秒）。
+    # API 版（metaso/qwen/kimi/wenxin 等）列表+详情连续 fetch 无间隔——
+    # 太快易风控；DOM 版（点击/滚动/渲染）本来就慢，不加。0=关闭。
+    api_request_delay_ms: int = Field(default=1000, ge=0, le=30000)
     # 系统通知（细分：验证码必须人工处理，成功/失败可静音）
     notify: bool = True
     notify_captcha: bool = True
