@@ -507,6 +507,28 @@ def set_interval(min_sec: float, max_sec: float) -> None:
     _update(min_interval=float(min_sec), max_interval=float(max_sec))
 
 
+def get_typing() -> tuple[int, int, int]:
+    """打字拟人三元组：(max_len, delay_min_ms, delay_max_ms)。
+
+    max_len = 阈值内逐字手打、超过直接 fill 粘贴（长文手打必超时）。
+    间隔每次随机抖动 + 偶发停顿（见 async_driver._human_type），匀速最假。
+    """
+    s = _settings()
+    lo = int(s.get("typing_delay_min_ms", 45))
+    hi = int(s.get("typing_delay_max_ms", 180))
+    if hi < lo:
+        lo, hi = hi, lo
+    return int(s.get("typing_max_len", 15)), lo, hi
+
+
+def set_typing(max_len: int, delay_min_ms: int, delay_max_ms: int) -> None:
+    _update(
+        typing_max_len=int(max_len),
+        typing_delay_min_ms=int(delay_min_ms),
+        typing_delay_max_ms=int(delay_max_ms),
+    )
+
+
 def get_timeout() -> float:
     """等回答超时（秒）。"""
     return float(_settings().get("timeout", 180.0))

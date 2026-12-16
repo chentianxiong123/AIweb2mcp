@@ -38,6 +38,11 @@ class Settings(BaseModel):
     min_interval: float = 5.0
     max_interval: float = 15.0
     timeout: float = Field(default=180.0, ge=10.0)
+    # 打字拟人：阈值内逐字手打、超过粘贴（0=全粘贴）。间隔下限/上限（毫秒），
+    # 每次按键在本区间均匀抖动 + 偶发停顿，不用匀速（匀速最假，见契约打字条）。
+    typing_max_len: int = Field(default=15, ge=4, le=200)
+    typing_delay_min_ms: int = Field(default=45, ge=5, le=2000)
+    typing_delay_max_ms: int = Field(default=180, ge=5, le=5000)
     # 系统通知（细分：验证码必须人工处理，成功/失败可静音）
     notify: bool = True
     notify_captcha: bool = True

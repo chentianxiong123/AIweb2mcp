@@ -15,14 +15,12 @@ from typing import Any
 from playwright.async_api import Locator, Page
 
 from core import sysapi
-from core.config import Provider, selector_candidates
+from core.config import Provider, get_typing, selector_candidates
 from core.driver import (
     CAPTCHA_SELECTORS,
     CAPTCHA_WAIT,
     FALLBACK_STABLE,
     STABLE_ROUNDS,
-    TYPING_DELAY,
-    TYPING_MAX_LEN,
     CaptchaError,
     SelectorError,
     SessionLostError,
@@ -779,6 +777,26 @@ class AsyncWebDriver:
         async with _input_guard():
             await self._send_locked(text, box)
 
+    async def _human_type(self, box, text: str) -> None:
+        """拟人打字：逐字键盘事件 + 自然抖动间隔（不匀速）。
+
+        节奏契约（防风控匀速特征）：
+        - 每字间隔在设置区间 [min,max] 均匀随机，不是固定 delay；
+        - 约 8% 的键后长停顿（思考），标点后额外多停；
+        - 偶发连打（间隔取区间下限附近）。
+        逐字走 press_sequentially 的单字事件序列，禁止 fill 冒充短文手打。
+        """
+        _, lo_ms, hi_ms = get_typing()
+        for ch in text:
+            await box.press_sequentially(ch, delay=random.randint(lo_ms, hi_ms))
+            r = random.random()
+            if r < 0.08:
+                await asyncio.sleep(random.uniform(0.25, 0.7))  # 偶发长停顿（思考/回看）
+            elif ch in '，。！？、；：,.!?;:' and random.random() < 0.5:
+                await asyncio.sleep(random.uniform(0.12, 0.35))  # 标点后多停
+            elif r < 0.25:
+                await asyncio.sleep(random.uniform(0.0, 0.03))  # 偶发连打
+
     async def _send_locked(self, text: str, box) -> None:
         if self.p.fast_mode:
             # 后台 tab 输入事件会被挂起 → 仍需 bring_to_front（窗口已在屏幕外，无感）
@@ -791,8 +809,9 @@ class AsyncWebDriver:
                 await self.page.keyboard.press("Enter")
             return
         await self._human_click(box)
-        if len(text) <= TYPING_MAX_LEN:
-            await box.press_sequentially(text, delay=random.randint(*TYPING_DELAY))
+        max_len, _, _ = get_typing()
+        if len(text) <= max_len:
+            await self._human_type(box, text)
         else:
             await box.fill(text)
         if self.p.send_selector:

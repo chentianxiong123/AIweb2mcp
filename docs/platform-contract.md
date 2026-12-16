@@ -100,6 +100,7 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
 | `pick_largest_input` | 多输入框择优 | 有多个候选输入框时是否按面积择优；单输入平台填 false |
 | `new_chat_button_text` + `new_chat_shortcut` | 新会话入口 | 文本命中优先（包含匹配）；点不到走快捷键（Control 约定，macOS 自动 Meta）；两者皆失效 → `SelectorError`，禁止在旧会话偷发（续接第一） |
 | `fast_mode` | mock 快速模式 | 仅测试用（关拟人延迟+稳定轮数）；真实平台必须 false |
+| 打字节奏（全局设置） | `typing_max_len` / `typing_delay_min_ms` / `typing_delay_max_ms` | 阈值内（默认 ≤15 字）逐字手打、超过直接 `fill` 粘贴；长文禁止逐字（必超时）；**匀速打字禁止**（固定 delay 最假，一眼机器），每字在区间内随机 + 偶发停顿/连打/标点多停 |
 
 ### A6. 选择器写法规范
 
@@ -138,6 +139,15 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
 1. 先等本轮 prompt 在用户区落库（`user_message_selector` 配置优先，无配走消息区包含兜底）；
 2. 以该帧为基线（新会话首答基线 = 节点数−1），只看基线后新增 assistant 节点判完成；
 3. 无新节点时靠生成信号/文本是否已变判稳，不靠固定等待。
+
+### B4b. 打字与点击拟人（防封号硬规范）
+
+- **鼠标移动禁止瞬移**：一切点击走 `_human_click`（CDP 缓动轨迹 12–22 步 + 微抖，
+  全局 input 锁串行）；禁止裸 `locator.click()` 冒充拟人。
+- **打字分档**：短文（≤`typing_max_len`，默认 15）逐字键盘事件、间隔
+  在 `[typing_delay_min_ms, typing_delay_max_ms]` 内随机，约 8% 长停顿、
+  标点后多停、偶发连打；**匀速 `press_sequentially(delay=固定值)` 禁止**。
+  长文直接 `fill`，禁止逐字打字（1900 字逐字必超时，Jimmy 压测实测）。
 
 ### B5. 附件状态机（统一事件驱动契约，见 `docs/event-driven-wait.md`）
 

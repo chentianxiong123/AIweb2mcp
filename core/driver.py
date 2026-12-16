@@ -32,8 +32,8 @@ class BundlerError(RuntimeError):
     """源码打包失败（base64 解码/目录穿越/超限/重复名）——明确报错，不静默。"""
 
 
-TYPING_MAX_LEN = 40  # 短于此逐字符输入（拟人），超过 fill（模拟粘贴）
-TYPING_DELAY = (30, 80)  # 逐字符延迟范围（毫秒）
+# 打字参数已归一到 core.settings_model.Settings（typing_max_len/typing_delay_*，
+# get_typing() 读取；旧常量 TYPING_MAX_LEN/TYPING_DELAY 已废弃，勿用匀速打字）。
 STABLE_ROUNDS = 1  # 生成信号消失后需连续稳定轮数
 FALLBACK_STABLE = 6  # 从未观测到生成信号时的稳定轮数（12s 兜底）
 CAPTCHA_SELECTORS = (
