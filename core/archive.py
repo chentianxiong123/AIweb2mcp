@@ -813,6 +813,167 @@ class QwenAdapter(BaseAdapter):
         return out
 
 
+class QwenCNAdapter(BaseAdapter):
+    """千问国内版（qianwen.com）归档适配器。API 版。
+
+    端点实测（2026-12-16）：
+    - 列表：POST chat2-api.qianwen.com/api/v2/session/page/list
+      body {limit, next_token, sort_field:modifiedTime, need_filter_tag:true}
+      → data.list（id/title）+ data.next_token / data.have_next_page（token 分页）
+    - 详情：GET chat2-api.qianwen.com/api/v1/session/msg/list
+      ?return_response_messages=true&session_id=<sid>
+      → data.list[]（每记录 request_messages + response_messages）
+    - 消息：user=request_messages[].content；assistant=response_messages 最后一个
+      非空 content（正文，multi_load/iframe 型；signal/post、bar/progress 是流式
+      标记，正文取最后非空）
+    - 跨域（chat2-api.qianwen.com）：页面内 fetch + credentials:include（cookie
+      认证，无 Bearer；CORS 前端同架构已允许，实测 POST/GET 都成功）
+    - query 参数（biz_id/chat_client/ut）：从已加载前端请求 URL 抓 ut（否则
+      用兜底 b9e36791）；实测硬编码也可用。
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "qwen"
+    supported = True
+    chat_url = "https://www.qianwen.com/chat/{id}"
+
+    _API = "https://chat2-api.qianwen.com"
+    _BASE_Q = "biz_id=ai_qwen&chat_client=h5&device=pc&fr=pc&pr=qwen"
+
+    async def _query(self, page) -> str:
+        """抓 ut（已加载前端请求 URL），失败用兜底。"""
+        try:
+            ut = await page.evaluate(
+                """() => {
+                    const res = performance.getEntriesByType('resource').map(e=>e.name);
+                    for (const u of res) {
+                        const m = u.match(/[?&]ut=([a-z0-9]+)/);
+                        if (m && /qianwen\\.com/.test(u)) return m[1];
+                    }
+                    return '';
+                }"""
+            )
+            return str(ut or "b9e36791")
+        except Exception:
+            return "b9e36791"
+
+    async def _fetch(self, page, path: str, method: str = "GET", body: Any = None) -> Any:
+        """跨域页面内 fetch（cookie 认证）。"""
+        ut = await self._query(page)
+        url = f"{self._API}{path}"
+        sep = "&" if "?" in path else "?"
+        url += f"{sep}{self._BASE_Q}&ut={ut}"
+        res = await page.evaluate(
+            """async (args) => {
+                const [url, method, body] = args;
+                const opts = {method, credentials: 'include'};
+                if (method === 'POST') {
+                    opts.headers = {'Content-Type': 'application/json'};
+                    opts.body = JSON.stringify(body || {});
+                }
+                const r = await fetch(url, opts);
+                const t = await r.text();
+                return {status: r.status, body: t};
+            }""",
+            [url, method, body],
+        )
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']}: {path}")
+        try:
+            return json.loads(res["body"])
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"响应不是 JSON: {path} ({e})") from e
+
+    async def list_sessions(self, page) -> list[dict]:
+        """next_token 分页拉全部会话。"""
+        out: list[dict] = []
+        next_token = ""
+        for _round in range(500):
+            data = await self._fetch(
+                page,
+                "/api/v2/session/page/list",
+                method="POST",
+                body={
+                    "limit": 50,
+                    "next_token": next_token,
+                    "sort_field": "modifiedTime",
+                    "need_filter_tag": True,
+                },
+            )
+            d = (data or {}).get("data") or {}
+            items = d.get("list") or []
+            if not isinstance(items, list) or not items:
+                break
+            for it in items:
+                out.append(
+                    {
+                        "id": str(it.get("id") or it.get("session_id") or ""),
+                        "title": it.get("title") or it.get("name") or "",
+                        "created_at": it.get("create_time") or it.get("created_at") or "",
+                    }
+                )
+            if not d.get("have_next_page"):
+                break
+            next_token = str(d.get("next_token") or "")
+            if not next_token:
+                break
+        return out
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """详情 API + 消息归一化。"""
+        data = await self._fetch(
+            page,
+            f"/api/v1/session/msg/list?return_response_messages=true&session_id={sid}",
+        )
+        d = (data or {}).get("data") or {}
+        records = d.get("list") or []
+        messages = self._build_messages(records)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "session/msg/list",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _build_messages(records: list[dict]) -> list[dict]:
+        """归一化：request_messages（user）+ response_messages 最后非空 content（assistant）。"""
+        out: list[dict] = []
+        for rec in records or []:
+            if not isinstance(rec, dict):
+                continue
+            # user：request_messages 首个非空文本
+            req_txt = ""
+            for rm in rec.get("request_messages") or []:
+                if isinstance(rm, dict) and (rm.get("content") or ""):
+                    req_txt = str(rm.get("content") or "")
+                    break
+            if req_txt:
+                out.append({"role": "user", "content": req_txt, "sources": [], "ts": rec.get("create_time")})
+            # assistant：response_messages 最后一个非空 content
+            resp_txt = ""
+            for rm in rec.get("response_messages") or []:
+                if isinstance(rm, dict) and (rm.get("content") or ""):
+                    resp_txt = str(rm.get("content") or "")
+            if resp_txt:
+                out.append({"role": "assistant", "content": resp_txt, "sources": [], "ts": rec.get("create_time")})
+        return out
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -829,6 +990,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("qwen_intl", AsyncWebDriver, QwenAdapter)
+    if get_archive_adapter_factory("qwen") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("qwen", AsyncWebDriver, QwenCNAdapter)
 
 
 _register_archive_adapters()
