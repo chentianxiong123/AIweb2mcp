@@ -410,12 +410,12 @@
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "message_list_selector": "[class*=\"agent-chat__list\"]",
+  "message_list_selector": "[class*=\"agent-chat__list__item--ai\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
   ],
-  "generating_selector": "[class*=\"is-generat\"]",
+  "generating_selector": "[class*=\"SendButton_sendStop\" i]",
   "anchor_normalize": true,
   "answer_max_len": 4000,
   "fallback_stable_rounds": 0,
@@ -425,9 +425,9 @@
   "conversation_url_fmt": "{base}/chat/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "[class*=\"nick-info-name\"]:has-text(\"未登录\")",
-  "answer_selector": "",
-  "user_message_selector": "[class*=\"agent-chat__bubble--human\"]",
-  "verification_note": "2026-12-16 只读历史会话实测：URL型 /chat/<id>/<hash>；输入 .ql-editor；用户气泡 agent-chat__bubble--human；工具行含 深度研究/PPT生成/写作/语音（选型类，非模型档）；无静态file input，上传走 icon-upload 点击弹框（accept待点开实测，现按未声明拦截）；模型选择在左上触发器未展开实测。思考区 hyc-component-deep-search-agent__think 存在。",
+  "answer_selector": "[class*=\"agent-chat__list__item--ai\"]",
+  "user_message_selector": "[class*=\"agent-chat__list__item--human\"]",
+  "verification_note": "2026-12-16 发问级实测：URL /chat/<id>；输入 [contenteditable=\"true\"]，Enter 发送；生成信号=发送键停止态（[class*=SendButton_sendStop]）；回答 agent-chat__list__item--ai；用户问 agent-chat__list__item--human。",
   "last_message_only": true
  },
  "metaso": {
