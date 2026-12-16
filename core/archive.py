@@ -1261,6 +1261,182 @@ class ZhipuAdapter(BaseAdapter):
         return out
 
 
+class WenxinAdapter(BaseAdapter):
+    """文心（wenxin.baidu.com）归档适配器。列表 API 含消息（historyData）。
+
+    端点实测（2026-12-16）：
+    - 会话列表+消息：GET /csaitab/history/list?rn=20&req_type=4&from=chat_search
+      &token=<token> → data.historyData（每个键一个会话对象：sessionId + msgList）
+      ——列表就含完整消息（无需单独详情 API）
+    - 认证：token 参数（URL 查询，前端生成；fetch 不带 → status:-3 token is invalid）
+      token 从前端 history/list 请求 URL 被动抓
+    - 消息归一化：user=msgList[].query[].data.text.query；assistant=
+      msgList[].chatResponse[].data.message.content.generator[] 的
+      component=markdown-yiyan → data.value（正文拼接）+ thinkingSteps（思考）
+    - 搜索详情页 /search/<id>：实测**无重跑**（无 searchV2/重跑 API，messages/list
+      只读）——安全
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "wenxin"
+    supported = True
+    chat_url = "https://wenxin.baidu.com/search/{id}"
+
+    _HISTORY = "/csaitab/history/list?rn={rn}&req_type=4&from=chat_search&token={token}"
+
+    async def _get_token(self, page) -> str:
+        """被动抓前端 history/list 请求的 token。"""
+        token_holder: list[str] = []
+
+        def on_req(r):
+            try:
+                if "/csaitab/history/list" in r.url:
+                    m = re.search(r"[?&]token=([^&]+)", r.url)
+                    if m and not token_holder:
+                        token_holder.append(m.group(1))
+            except Exception:
+                pass
+
+        page.on("request", on_req)
+        try:
+            await page.goto(self.chat_url.format(id=""), wait_until="domcontentloaded", timeout=45000)
+            deadline = time.monotonic() + 15
+            while not token_holder and time.monotonic() < deadline:
+                await asyncio.sleep(0.4)
+        finally:
+            page.remove_listener("request", on_req)
+        if not token_holder:
+            raise RuntimeError("平台 wenxin token 未捕获（history/list 未请求）")
+        return token_holder[0]
+
+    async def _fetch_history(self, page, token: str, rn: int = 20) -> dict:
+        """GET history/list → historyData（每个键一个会话对象）。"""
+        res = await page.evaluate(
+            """async (url) => {
+                const r = await fetch(url, {credentials: 'include'});
+                const t = await r.text();
+                return {status: r.status, body: t};
+            }""",
+            self._HISTORY.format(rn=rn, token=token),
+        )
+        if res["status"] >= 400:
+            raise RuntimeError(f"HTTP {res['status']}: history/list")
+        try:
+            data = json.loads(res["body"])
+        except json.JSONDecodeError as e:
+            raise RuntimeError(f"history/list 响应不是 JSON ({e})") from e
+        if (data.get("status") or 0) not in (0, None):
+            raise RuntimeError(f"history/list status={data.get('status')}: {data.get('message')}")
+        return (data.get("data") or {}).get("historyData") or {}
+
+    @staticmethod
+    def _iter_sessions(hd) -> list[dict]:
+        """historyData 可能是 list 或 dict（每键/每元素一个会话对象）。"""
+        if isinstance(hd, list):
+            return [s for s in hd if isinstance(s, dict)]
+        if isinstance(hd, dict):
+            return [s for s in hd.values() if isinstance(s, dict)]
+        return []
+
+    async def list_sessions(self, page) -> list[dict]:
+        """historyData 每元素一个会话。"""
+        token = await self._get_token(page)
+        hd = await self._fetch_history(page, token)
+        out: list[dict] = []
+        for sess in self._iter_sessions(hd):
+            out.append(
+                {
+                    "id": str(sess.get("sessionId") or ""),
+                    "title": self._last_query(sess),
+                    "created_at": sess.get("updateTime") or "",
+                }
+            )
+        return out
+
+    @staticmethod
+    def _last_query(sess: dict) -> str:
+        """最后一条用户查询作为标题。"""
+        for m in reversed(sess.get("msgList") or []):
+            q = WenxinAdapter._query_text(m)
+            if q:
+                return q
+        return ""
+
+    @staticmethod
+    def _query_text(m: dict) -> str:
+        """msgList[].query[].data.text.query。"""
+        for q in (m.get("query") or []):
+            t = (q.get("data") or {}).get("text") or {}
+            if t.get("query"):
+                return str(t.get("query"))
+        return ""
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """historyData 里找 sid → msgList 归一化。"""
+        token = await self._get_token(page)
+        hd = await self._fetch_history(page, token, rn=100)
+        sess = next((s for s in self._iter_sessions(hd) if str(s.get("sessionId") or "") == sid), None)
+        if sess is None:
+            raise RuntimeError(f"平台 wenxin 会话 {sid} 不在 history/list 前 100 条（数据巨多需翻页，待支持）")
+        messages = self._build_messages(sess.get("msgList") or [])
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": self._last_query(sess),
+            "url": self.chat_url.format(id=sid),
+            "created_at": sess.get("updateTime") or "",
+            "updated_at": sess.get("updateTime") or "",
+            "model": "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "history/list 含消息",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _build_messages(msg_list: list[dict]) -> list[dict]:
+        """归一化：query（user）+ markdown-yiyan value（assistant 正文）+ thinkingSteps（思考）。"""
+        out: list[dict] = []
+        for m in msg_list or []:
+            if not isinstance(m, dict):
+                continue
+            usr = WenxinAdapter._query_text(m)
+            if usr:
+                out.append({"role": "user", "content": usr, "sources": [], "ts": ""})
+            body = ""
+            thinking: list[dict] = []
+            for cr in (m.get("chatResponse") or []):
+                content = ((cr.get("data") or {}).get("message") or {}).get("content") or {}
+                for g in (content.get("generator") or []):
+                    comp = (g or {}).get("component")
+                    d = (g or {}).get("data") or {}
+                    if comp == "markdown-yiyan":
+                        val = str(d.get("value") or "")
+                        if val:
+                            body = (body + "\n" + val).strip() if body else val
+                    elif comp == "thinkingSteps" and d:
+                        # 思考（data.referenceList 等）
+                        thinking.append({"type": "thinking", "text": str(d)[:2000]})
+            if body or thinking:
+                out.append(
+                    {
+                        "role": "assistant",
+                        "content": body,
+                        "thinking": thinking or None,
+                        "sources": [],
+                        "ts": "",
+                    }
+                )
+        return out
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -1289,6 +1465,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("zhipu", AsyncWebDriver, ZhipuAdapter)
+    if get_archive_adapter_factory("wenxin") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("wenxin", AsyncWebDriver, WenxinAdapter)
 
 
 _register_archive_adapters()
