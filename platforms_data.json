@@ -123,12 +123,12 @@
   "new_chat_button_text": "新对话",
   "new_chat_shortcut": "Control+j",
   "send_selector": "",
-  "message_list_selector": "[class*=\"ds-virtual-list-visible-items\"]",
+  "message_list_selector": "[class*=\"ds-message\"]",
   "exclude_selectors": [
    "[class*=\"suggest\" i]",
    "[class*=\"recommend\" i]"
   ],
-  "generating_selector": "[class*=\"loading\" i]",
+  "generating_selector": "",
   "anchor_normalize": true,
   "answer_max_len": 4000,
   "fallback_stable_rounds": 3,
@@ -138,9 +138,9 @@
   "conversation_url_fmt": "{base}/a/chat/s/{id}",
   "logged_in_selector": "",
   "logged_out_selector": "text=登录",
-  "answer_selector": "",
+  "answer_selector": "[class*=\"ds-assistant-message-main-content\"]",
   "user_message_selector": "[class*=\"ds-collapsible-text\"]",
-  "verification_note": "2026-12-16 只读历史会话实测：URL型 /a/chat/s/<uuid>；模型无档位切换（options 两 toggle：深度思考/智能搜索，ds-toggle-button，默认关）；思考区在 ds-message 内“已思考（用时 N 秒）”；上传单静态口 accept 海量后缀（文档+图片+代码同口，multiple），故 mixed=true。用户气泡 ds-collapsible-text。代码类后缀(.py/.ts 等)在 accept 内。",
+  "verification_note": "2026-12-16 发问级实测：URL /a/chat/s/<uuid>；输入 textarea，Enter 发送；停止按钮（ds-button--outlinedNeutral）生成后残留不消失，不可作生成信号；用 fallback_stable_rounds=3 文本稳定判完成；回答 ds-message 内 ds-assistant-message-main-content；用户问 ds-collapsible-text。",
   "options": {
    "深度思考": {
     "type": "toggle",
