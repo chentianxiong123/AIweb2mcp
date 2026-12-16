@@ -54,6 +54,9 @@ class Provider:
     last_message_only: bool = False
     exclude_selectors: tuple = ()
     generating_selector: str = '[class*="loading" i]'
+    # 完成态文本信号（如 Kimi「思考已完成」）：状态元素出现该文本即判本轮答完，
+    # 与 generating_selector（生成中可见）对称；两者皆空才走 fallback 文本稳定。
+    done_text: str = ""
     anchor_normalize: bool = True
     answer_max_len: int = 4000
     fallback_stable_rounds: int = 0
@@ -151,9 +154,9 @@ class Provider:
                 errs.append("URL 型会话缺 conversation_id_pattern")
             if not self.conversation_url_fmt:
                 errs.append("URL 型会话缺 conversation_url_fmt")
-        # 生成判定：两条路必须显式其一
-        if not self.generating_selector and not self.fallback_stable_rounds:
-            errs.append("生成判定缺失: generating_selector 与 fallback_stable_rounds 至少配一个")
+        # 生成判定：生成信号 / 完成文本 / 文本稳定轮数 至少一条显式
+        if not self.generating_selector and not self.done_text and not self.fallback_stable_rounds:
+            errs.append("生成判定缺失: generating_selector/done_text/fallback_stable_rounds 至少配一个")
         # 答案提取策略（A4b）：直取 answer_selector 或切分 last_message_only 二选一显式
         if not self.answer_selector and not self.last_message_only:
             errs.append("提取策略缺失: answer_selector 与 last_message_only 至少声明一个")

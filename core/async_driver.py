@@ -45,9 +45,9 @@ from core.waiting import wait_until as _wait_until
 # 不用 MutationObserver：它只在 DOM 变化时触发，最后一次回答写入后无更多变化，
 # 稳定计数会卡在 0（实测超时 60s）。
 _OBSERVER_INIT_JS = r"""([msgSel, genSel, needStable, excludeSel, prompt,
-                           captchaCss, captchaTexts, promptNorm, userSel, ansSel]) => {
+                           captchaCss, captchaTexts, promptNorm, userSel, ansSel, doneText]) => {
   window.__wait_cfg = {msgSel, genSel, needStable, excludeSel, prompt,
-                       captchaCss, captchaTexts, promptNorm, userSel, ansSel};
+                       captchaCss, captchaTexts, promptNorm, userSel, ansSel, doneText};
   window.__wait_state = {last: '', stable: 0, sawGen: false, done: false, sig: '',
                          baselineCount: -1, sawPrompt: false, baselineLast: ''};
 }"""
@@ -88,24 +88,45 @@ _OBSERVER_TICK_JS = r"""() => {
     // 消息区任意节点包含 prompt 即视为落库（无新配置字段，语义同源）。
     const hit = c.userSel
       ? [...document.querySelectorAll(c.userSel)]
-          .some(e => normPrompt(e.innerText) === c.promptNorm)
-      : nodes.some(e => normPrompt(e.innerText).includes(c.promptNorm));
-    if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
+          .find(e => normPrompt(e.innerText) === c.promptNorm)
+      : null;
+    if (c.userSel) {
+      if (!hit) return false;  // 本轮还没进会话：继续等，绝不拿旧节点判稳
+      // DOM 锚定：记下本轮 prompt 节点，本轮回答 = 该节点之后的回答节点。
+      // 跨轮不串（旧卡在锚点之前）、同卡流式也在锚点之后（千问/Kimi/mock）。
+      st.anchor = hit;
+    } else {
+      // 无 userSel（通用驱动）：消息区任意节点包含 prompt 即视为落库
+      if (!nodes.some(e => normPrompt(e.innerText).includes(c.promptNorm))) return false;
+    }
     st.sawPrompt = true;
     // 基线必须取回答节点出现之前的节点数。首次 tick 可能迟到（回答已 +1 节点）：
     // 此时最后一个节点就是本轮回答，基线回退一格，fresh 含该节点；
     // baselineLast 记基线前最后节点文本，用于“无新节点流式同节点”时的变化判定。
     // 新会话首答时 nodes 只有本轮 1 个节点：基线 0，fresh=[该节点]，正确。
     // 有 ansSel 时基线按回答卡计数（countNodes），否则按消息节点——同一套回退。
+    // 基线按节点数记录（非锚定模式的兜底）。DOM 锚定模式（userSel 命中且
+    // 平台按卡追加）下不用它——锚定直接圈出“prompt 之后的回答节点”。
     st.baselineCount = Math.max(0, countNodes.length - 1);
     st.baselineLast = st.baselineCount > 0
       ? normPrompt(countNodes[st.baselineCount - 1].innerText) : '';
+    // 完成文本基线快照：落库这一刻的 body 全量，只快照一次，后续帧绝不更新
+    // （每帧更新会让 grew 永远为假，完成信号永不命中——Kimi 超时实测根因）。
+    st.baselineBody = norm(document.body.innerText || '');
     st.stable = 0; st.last = ''; st.sawGen = false;
     // 落到下面统一判定（不要 return，让本帧也参与稳定计数）
   }
   if (!st.sawPrompt) return false;
   const freshPool = ansNodes.length ? ansNodes : nodes;
-  const fresh = freshPool.slice(Math.max(0, st.baselineCount));
+  let fresh = null;
+  if (st.anchor) {
+    // 锚定模式：只取 prompt 节点之后的回答节点（DOCUMENT_POSITION_FOLLOWING=4）。
+    // 本轮卡还没挂上时一律继续等——绝不把上一轮卡当本轮（Kimi 串轮实测根因）。
+    fresh = freshPool.filter(n => (st.anchor.compareDocumentPosition(n) & 4));
+    if (!fresh.length) return false;
+  } else {
+    fresh = freshPool.slice(Math.max(0, st.baselineCount));
+  }
   const lastNode = fresh.length ? fresh[fresh.length - 1] : freshPool[freshPool.length - 1];
   let parts = [];
   fresh.forEach(n => {
@@ -122,6 +143,15 @@ _OBSERVER_TICK_JS = r"""() => {
     return x.innerText; })()) : '';
   if (t && norm(t) === norm(c.prompt)) return false;
   if (!lastText) return false;  // 最后节点空 = 新回答还没出来
+  // 完成文本信号（Kimi「思考已完成」）：只认 fresh 卡片文本里包含完成文本。
+  // 旧轮次的完成文本躺在 body 里，body 差分判法必误触发（实测返回上一轮答案），已删。
+  // 卡外状态文本不在 fresh 内时靠下方文本稳定判稳（流式停写 + needStable 轮）。
+  if (c.doneText) {
+    const freshJoined = fresh.map(n => norm(n.innerText)).join(' | ');
+    if (freshJoined.includes(c.doneText)) { st.done = true; return 'done'; }
+  }
+  // 占位文本（思考中/正在执行）：新卡刚挂、答案未出，绝不判稳。
+  if (/^(思考中|正在思考|正在执行|生成中)/.test(lastText)) { st.stable = 0; st.last = lastText; return false; }
   let gen = false;
   if (c.genSel) {
     for (const e of document.querySelectorAll(c.genSel)) {
@@ -1031,6 +1061,8 @@ class AsyncWebDriver:
             self.p.user_message_selector or getattr(self, "_OBSERVER_USER_SEL", ""),
             # 回答卡选择器（千问 qk 卡片式）：observer 按卡计数判稳，防旧卡冒充本轮
             self.p.answer_selector or "",
+            # 完成文本信号（如 Kimi 思考已完成）：出现即判本轮答完
+            self.p.done_text or "",
         ]
 
         # 装 observer 的 Promise：DOM 变化 → debounce → tick → done/captcha 时 resolve

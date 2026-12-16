@@ -115,6 +115,14 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
   `user_message_selector` 必须单独配用户区，不可指望消息区包含判定兜底。
 - `generating_selector` 须指向**生成中才可见**的元素（停止按钮/loading），
   判稳后隐藏才算完成（商汤 `Stop_container` 实测语义）。
+- **首选「发送键状态」作为生成信号**（成熟机制）：同一个发送键在生成中变为
+  停止态、完成时变回发送态。Kimi 实测 `div.send-button-container`：
+  生成中 class 含 `stop`，完成后消失（输入为空时另有 `disabled`）。
+  配 `generating_selector='[class*="send-button-container stop"]'` 即可，
+  与商汤 `Stop_container` 同构——**不要用思考文本/答案文本猜完成**。
+- `user_message_selector` 命中本轮 prompt 后，observer 用 **DOM 锚定**
+  （`compareDocumentPosition`）圈定「prompt 节点之后的回答节点」为本轮答案域，
+  跨轮绝不串（Kimi 曾提取上一轮答案）。
 
 ## B. 运行时行为契约（driver 必须满足，对所有平台一视同仁）
 
