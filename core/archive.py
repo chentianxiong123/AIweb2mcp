@@ -1105,6 +1105,162 @@ class KimiAdapter(BaseAdapter):
         return out
 
 
+class ZhipuAdapter(BaseAdapter):
+    """智谱（original.chatglm.cn 老版）归档适配器。API 被动拦截。
+
+    端点实测（2026-12-16）：
+    - 消息：GET /chatglm/mainchat-api/conversation/main_messages
+      ?assistant_id=<aid>&conversation_id=<sid>&page=N&page_size=30
+      → result.messages[]（每轮：input + output）
+    - 消息归一化：user=input.content[].text；assistant=output.parts[].content[]
+      的 type=text（正文）+ type=think（思考）；tool_calls 跳过
+    - 认证：Bearer JWT（前端自动带；主动 fetch 缺 header → 400）——因此
+      **被动拦截**（page.on('response') 等前端自己请求），不主动 fetch
+    - 会话页导航 main_messages 是只读消息列表（**不重跑**，安全）
+    - 列表：/chatglm/agent-api/v2/conversation/list（不主动拉，用户红线）
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "zhipu"
+    supported = True
+    chat_url = "https://original.chatglm.cn/main/alltoolsdetail?lang=zh&cid={id}"
+
+    _MSG = "/chatglm/mainchat-api/conversation/main_messages"
+
+    async def _wait_messages(self, page, sid: str, timeout: float = 30.0) -> list[dict]:
+        """被动拦截：打开会话页，等前端自己请求 main_messages，抓响应。"""
+        captured: list[Any] = []
+
+        def on_resp(r):
+            try:
+                if self._MSG in r.url and sid in r.url:
+                    captured.append(r)
+            except Exception:
+                pass
+
+        page.on("response", on_resp)
+        try:
+            await page.goto(self.chat_url.format(id=sid), wait_until="domcontentloaded", timeout=45000)
+            deadline = time.monotonic() + timeout
+            while not captured and time.monotonic() < deadline:
+                await asyncio.sleep(0.5)
+        finally:
+            page.remove_listener("response", on_resp)
+        if not captured:
+            raise RuntimeError(f"平台 zhipu main_messages 未响应（会话 {sid}）")
+        try:
+            data = await captured[0].json()
+        except Exception as e:
+            raise RuntimeError(f"平台 zhipu main_messages 响应解析失败（会话 {sid}）") from e
+        return (data.get("result") or {}).get("messages") or []
+
+    async def list_sessions(self, page) -> list[dict]:
+        """被动拦截：打开首页，等前端自己请求会话列表（v2/conversation/list）。
+        不主动拉全（用户红线：数据巨多绝不碰全部）。"""
+        captured: list[Any] = []
+
+        def on_resp(r):
+            try:
+                if "/chatglm/agent-api/v2/conversation/list" in r.url:
+                    captured.append(r)
+            except Exception:
+                pass
+
+        page.on("response", on_resp)
+        try:
+            await page.goto("https://original.chatglm.cn/", wait_until="domcontentloaded", timeout=45000)
+            deadline = time.monotonic() + 20
+            while not captured and time.monotonic() < deadline:
+                await asyncio.sleep(0.5)
+        finally:
+            page.remove_listener("response", on_resp)
+        if not captured:
+            return []
+        try:
+            data = await captured[0].json()
+        except Exception:
+            return []
+        items = ((data.get("result") or {}).get("list") or [])
+        return [
+            {
+                "id": str(it.get("conversation_id") or it.get("id") or ""),
+                "title": it.get("title") or it.get("name") or "",
+                "created_at": it.get("create_time") or "",
+            }
+            for it in items
+            if isinstance(it, dict)
+        ]
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """被动拦截 main_messages + 归一化。"""
+        msgs = await self._wait_messages(page, sid)
+        messages = self._build_messages(msgs)
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": messages,
+            "extraction": {
+                "source": "api",
+                "strategy": "main_messages 被动拦截",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+    @staticmethod
+    def _build_messages(msgs: list[dict]) -> list[dict]:
+        """归一化：user=input.content[].text；assistant=output.parts[].content[text].text + [think].text。"""
+        out: list[dict] = []
+        for m in msgs or []:
+            if not isinstance(m, dict):
+                continue
+            # user：input.content[].text
+            usr = ""
+            for c in ((m.get("input") or {}).get("content") or []):
+                if isinstance(c, dict) and c.get("text"):
+                    usr = str(c.get("text"))
+                    break
+            if usr:
+                out.append({"role": "user", "content": usr, "sources": [], "ts": m.get("create_time")})
+            # assistant：output.parts[].content[text].text + [think].text
+            body = ""
+            thinking: list[dict] = []
+            for p in ((m.get("output") or {}).get("parts") or []):
+                if not isinstance(p, dict):
+                    continue
+                for c in (p.get("content") or []):
+                    if not isinstance(c, dict):
+                        continue
+                    typ = c.get("type")
+                    txt = str(c.get("text") or "")
+                    if typ == "text" and txt:
+                        body = (body + "\n" + txt).strip() if body else txt
+                    elif typ == "think":
+                        th = str(c.get("think") or txt or "")
+                        if th:
+                            thinking.append({"type": "thinking", "text": th})
+            if body or thinking:
+                out.append(
+                    {
+                        "role": "assistant",
+                        "content": body,
+                        "thinking": thinking or None,
+                        "sources": [],
+                        "ts": m.get("update_time") or m.get("create_time"),
+                    }
+                )
+        return out
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -1129,6 +1285,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("kimi", AsyncWebDriver, KimiAdapter)
+    if get_archive_adapter_factory("zhipu") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("zhipu", AsyncWebDriver, ZhipuAdapter)
 
 
 _register_archive_adapters()
