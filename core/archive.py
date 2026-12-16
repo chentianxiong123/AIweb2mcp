@@ -1437,6 +1437,116 @@ class WenxinAdapter(BaseAdapter):
         return out
 
 
+class DeepSeekAdapter(BaseAdapter):
+    """DeepSeek（chat.deepseek.com）归档适配器。DOM 版（消息无 HTTP 详情 API，
+    页面 DOM 渲染）。
+
+    DOM 实测（2026-12-16）：
+    - 消息：div.ds-message（每轮一条）；user=ds-collapsible-text；assistant=
+      ds-assistant-message-main-content（正文 markdown）
+    - 列表：不主动拉 API（用户红线：上千条会话绝不碰全部）——DOM 侧边栏
+      a[href*=/a/chat/s/] 收集
+    - 滚动加载：向上滚动加载历史（会话消息多），事件驱动稳定判完成
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "deepseek"
+    supported = True
+    chat_url = "https://chat.deepseek.com/a/chat/s/{id}"
+
+    _MSG = 'div.ds-message'
+    _USER = '[class*="ds-collapsible-text"]'
+    _AI = '[class*="ds-assistant-message-main-content"]'
+
+    async def _scroll_load(self, page, timeout: float = 25.0) -> None:
+        """向上滚动加载历史，直到消息数稳定。"""
+        prev = -1
+        stable = 0
+        deadline = time.monotonic() + timeout
+        while stable < 3 and time.monotonic() < deadline:
+            n = await page.evaluate(f"document.querySelectorAll('{self._MSG}').length")
+            if n != prev:
+                prev = n
+                stable = 0
+            else:
+                stable += 1
+            await page.mouse.wheel(0, -2500)
+            await page.wait_for_timeout(1000)
+
+    async def list_sessions(self, page) -> list[dict]:
+        """DOM 侧边栏 a[href*=/a/chat/s/] 收集（不主动 API 拉全）。"""
+        out: dict[str, dict] = {}
+        prev = -1
+        stable = 0
+        while stable < 3:
+            current = await page.evaluate(
+                """() => {
+                    const seen = {};
+                    for (const a of document.querySelectorAll('a[href]')) {
+                        const m = a.href.match(/\\/a\\/chat\\/s\\/([0-9a-f-]{8,})/);
+                        if (m) seen[m[1]] = {id: m[1], title: a.innerText?.trim() || a.textContent?.trim() || ''};
+                    }
+                    return seen;
+                }"""
+            )
+            if len(current) > prev:
+                out.update(current)
+                prev = len(current)
+                stable = 0
+            else:
+                stable += 1
+            await page.mouse.wheel(0, 6000)
+            await page.wait_for_timeout(1200)
+        return list(out.values())
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """DOM 提取 ds-message（user/assistant）+ 滚动加载。"""
+        await page.goto(self.chat_url.format(id=sid), wait_until="domcontentloaded", timeout=45000)
+        # 等消息渲染
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            n = await page.evaluate(f"document.querySelectorAll('{self._MSG}').length")
+            if n > 0:
+                break
+            await asyncio.sleep(0.8)
+        await page.wait_for_timeout(3000)
+        await self._scroll_load(page)
+        messages = await page.evaluate(
+            """() => {
+                const out = [];
+                for (const m of document.querySelectorAll('div.ds-message')) {
+                    const u = m.querySelector('[class*="ds-collapsible-text"]');
+                    const a = m.querySelector('[class*="ds-assistant-message-main-content"]');
+                    if (u && u.innerText?.trim()) out.push({role:'user', content:u.innerText.trim()});
+                    else if (a && a.innerText?.trim()) out.push({role:'assistant', content:a.innerText.trim()});
+                }
+                return out;
+            }"""
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": [
+                {"role": m["role"], "content": m["content"], "sources": [], "ts": ""} for m in messages
+            ],
+            "extraction": {
+                "source": "dom",
+                "strategy": "ds-message 提取 + 滚动加载",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -1469,6 +1579,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("wenxin", AsyncWebDriver, WenxinAdapter)
+    if get_archive_adapter_factory("deepseek") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("deepseek", AsyncWebDriver, DeepSeekAdapter)
 
 
 _register_archive_adapters()
