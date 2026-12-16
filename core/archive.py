@@ -1547,6 +1547,160 @@ class DeepSeekAdapter(BaseAdapter):
         }
 
 
+class YuanbaoAdapter(BaseAdapter):
+    """元宝（yuanbao.tencent.com）归档适配器。DOM 版。
+
+    实测（2026-12-16）：
+    - 消息：**URL 直接打开 /chat/<id> 不渲染消息**（消息区空）——必须**点击
+      侧边栏会话项**（a[href*=/chat/<id>]）才触发前端渲染
+    - 消息 DOM：div.agent-chat__list__item--human（user）+ --ai（assistant
+      AI 正文）；子元素 __content/__checkbox 是内容/复选框
+    - AI 正文：**不在 detail API**（speechesV2 content 全占位"[未支持的
+      消息类型]"）、**无 websocket**（用户指正：不是流式）——真实正文在 DOM
+    - 列表：不主动拉 API（用户红线：数据巨多绝不碰全部）——DOM 侧边栏
+      yb-recent-conv-list__item-name 收集
+
+    **绝不并发**：调用方串行 + archive_page_delay_ms 慢速。
+    """
+
+    platform = "yuanbao"
+    supported = True
+    chat_url = "https://yuanbao.tencent.com/chat/{id}"
+
+    _ITEM_HUMAN = '[class*="agent-chat__list__item--human"]'
+    _ITEM_AI = '[class*="agent-chat__list__item--ai"]'
+    _SIDE = '[class*="yb-recent-conv-list__item-name"]'
+
+    async def _sid_to_title(self, page, sid: str) -> str:
+        """v3/list（page_size 40 有限，不拉全）拿 sid 对应标题。"""
+        try:
+            return await page.evaluate(
+                """async (args) => {
+                    const [agent_id, sid] = args;
+                    const r = await fetch('/api/user/agent/conversation/v3/list', {
+                        method: 'POST', credentials: 'include',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({agent_id, page_size: 40, action: 1,
+                                               last_replied_at: 0, top_time: 0})});
+                    const j = await r.json();
+                    const l = (j.data || {}).list || [];
+                    for (const x of l) if (String(x.id) === sid) return x.title || '';
+                    return '';
+                }""",
+                ["naQivTmsDa", sid],
+            )
+        except Exception:
+            return ""
+
+    async def _click_session(self, page, sid: str, title: str = "", timeout: float = 30.0) -> None:
+        """滚动侧边栏 + 点击**目标标题**会话项（侧边栏无 sid 关联，标题是唯一键）。
+
+        绝不兜底点其它会话（曾误点侧边栏首项，归档到别的会话正文）。
+        """
+        deadline = time.monotonic() + timeout
+        clicked = False
+        while time.monotonic() < deadline:
+            if title:
+                clicked = await page.evaluate(
+                    """(title) => {
+                        for (const el of document.querySelectorAll('[class*="yb-recent-conv-list__item-name"]')) {
+                            if ((el.innerText || '').trim() === title) { el.click(); return true; }
+                        }
+                        return false;
+                    }""",
+                    title,
+                )
+            if clicked:
+                break
+            # 侧边栏懒加载——滚动触发
+            await page.mouse.wheel(0, 1500)
+            await asyncio.sleep(0.9)
+        if not clicked:
+            raise RuntimeError(f"平台 yuanbao 侧边栏未找到会话 {sid}（标题 {title!r}，不兜底点其它会话）")
+        # 校验：URL 必须切到目标会话，否则拒绝提取
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if sid in page.url:
+                break
+            await asyncio.sleep(0.4)
+        if sid not in page.url:
+            raise RuntimeError(f"平台 yuanbao 点击后 URL 未切到会话 {sid}（当前 {page.url}）")
+        # 等消息渲染（--human/--ai 出现）
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            n = await page.evaluate(
+                "document.querySelectorAll('"
+                + self._ITEM_AI
+                + "').length + document.querySelectorAll('"
+                + self._ITEM_HUMAN
+                + "').length"
+            )
+            if n > 0:
+                return
+            await asyncio.sleep(0.8)
+
+    async def list_sessions(self, page) -> list[dict]:
+        """DOM 侧边栏 yb-recent-conv-list__item-name 收集（不主动 API 拉全）。"""
+        out: list[dict] = []
+        items = await page.evaluate(
+            """() => {
+                return Array.from(document.querySelectorAll('[class*="yb-recent-conv-list__item-name"]')).map(el => {
+                    const a = el.closest('a[href]');
+                    const m = a ? a.href.match(/\\/chat\\/([^/?]+)/) : null;
+                    return {id: m ? m[1] : '', title: el.innerText?.trim() || ''};
+                });
+            }"""
+        )
+        for it in items:
+            if it.get("id"):
+                out.append({"id": it["id"], "title": it.get("title") or "", "created_at": ""})
+        return out
+
+    async def fetch_session(self, page, sid: str) -> dict:
+        """v3/list 拿标题（sid→title，有限）→ 点击侧边栏标题 → 提取。
+
+        侧边栏会话项无 sid 关联（标题 div）——必须标题匹配；goto/新 tab 会
+        SPA 重载（侧边栏空）——不重导航。"""
+        # sid → title（v3/list 有限拿，侧边栏标题是唯一点击键）
+        title = await self._sid_to_title(page, sid)
+        await self._click_session(page, sid, title)
+        await page.wait_for_timeout(3000)
+        messages = await page.evaluate(
+            """() => {
+                const out = [];
+                for (const m of document.querySelectorAll('div.agent-chat__list__item')) {
+                    const cls = m.className || '';
+                    if (!cls.includes('--human') && !cls.includes('--ai')) continue;
+                    const txt = (m.innerText || '').trim();
+                    if (!txt) continue;
+                    out.push({role: cls.includes('--human') ? 'user' : 'assistant', content: txt});
+                }
+                return out;
+            }"""
+        )
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "platform": self.platform,
+            "session_id": sid,
+            "title": "",
+            "url": self.chat_url.format(id=sid),
+            "created_at": "",
+            "updated_at": "",
+            "model": "",
+            "messages": [
+                {"role": m["role"], "content": m["content"], "sources": [], "ts": ""} for m in messages
+            ],
+            "extraction": {
+                "source": "dom",
+                "strategy": "当前页侧边栏点击 + --human/--ai 提取",
+                "complete": bool(messages),
+                "message_count": len(messages),
+                "source_count": 0,
+            },
+            "capture_errors": [],
+        }
+
+
 def _register_archive_adapters() -> None:
     """把归档适配器工厂登记进统一注册表（drivers 已在 platforms._bootstrap 登记过驱动）。"""
     from core.platforms import get_archive_adapter_factory, register_platform
@@ -1583,6 +1737,10 @@ def _register_archive_adapters() -> None:
         from core.async_driver import AsyncWebDriver
 
         register_platform("deepseek", AsyncWebDriver, DeepSeekAdapter)
+    if get_archive_adapter_factory("yuanbao") is None:
+        from core.async_driver import AsyncWebDriver
+
+        register_platform("yuanbao", AsyncWebDriver, YuanbaoAdapter)
 
 
 _register_archive_adapters()
