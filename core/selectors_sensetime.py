@@ -48,8 +48,12 @@ WEBSEARCH_REF = '[class*="reference-popover" i]'
 REFERENCE_TITLE_MARK = "reference-popover-title"  # ref 条目内子元素标记（排除用，WEBSEARCH_REF 同源）
 
 # 上传卡片（待发，在输入区）与关闭按钮
-UPLOAD_CHIP = '[class*="FileDisplay_container" i], [class*="file-item" i]'
-UPLOAD_CLOSE = '[class*="FileDisplay_close" i]'
+UPLOAD_CHIP = (
+    '[class*="FileDisplay_container" i], [class*="file-item" i]'
+    # 千问图片卡：fileListRow（缩略图+提示文案），文本非空（帮我分析一下图片内容）
+    + ', [class*="fileListRow" i], [class*="fileWrap" i]'
+)
+UPLOAD_CLOSE = '[class*="FileDisplay_close" i], [class*="closeIcon" i]'
 FILEDISPLAY_CONTAINER = '[class*="FileDisplay_container" i]'
 
 # 生成中指示（Stop 遮罩出现 = 正在生成）

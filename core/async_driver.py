@@ -784,9 +784,10 @@ class AsyncWebDriver:
             named = all(any(stem in t for t in fresh) for stem in stems)
             if named and not busy:
                 return
-            # 图片卡是缩略图（FileDisplay_imageContainer），innerText 为空、无文件名：
-            # 按计数对齐 + 无进行时文案判定（图片无解析链，新卡齐即完成）
-            if len(fresh) >= len(names) and not busy and all(t.strip() == "" for t in fresh):
+            # 图片卡（千问 fileListRow：缩略图+提示文案文本非空；商汤 FileDisplay_imageContainer：空文本）：
+            # 按新卡计数对齐 + 无进行时标记判定（图片无解析链，新卡齐即完成）。
+            # 不强制文本空——千问图片卡带固定提示文案（帮我分析一下图片内容）。
+            if len(fresh) >= len(names) and not busy:
                 return
             await _settle(self.page, 500)
         fresh_html = ""
