@@ -34,18 +34,6 @@ export interface BrowserInfo {
   available: string[]
 }
 
-export interface AskResult {
-  answer: string
-  conversation_id: string
-  platform: string
-}
-
-export interface TaskStatus {
-  status: 'pending' | 'running' | 'done' | 'error'
-  result?: AskResult
-  error?: string
-}
-
 /** 访问密码存 localStorage；每次请求带 Bearer */
 export const getPassword = () => localStorage.getItem('aiweb2mcp_password') || ''
 export const setPasswordLocal = (v: string) => {
@@ -302,7 +290,6 @@ export const api = {
     j<{ platform: string; enabled: boolean }>('/api/enabled', json({ platform, enabled })),
   checkLogin: (key: string) => j<{ key: string; logged_in: boolean }>(`/api/login/check?key=${key}`, { method: 'POST' }),
   startLogin: (key: string) => j<{ ok: boolean }>(`/api/login/start?key=${key}`, { method: 'POST' }),
-  task: (tid: string) => j<TaskStatus>(`/api/task/${tid}`),
   exportState: () => j<{ ok: boolean; path: string }>('/api/state/export', { method: 'POST' }),
   importState: () => j<{ ok: boolean; count: number }>('/api/state/import', { method: 'POST' }),
   // 管理控制台

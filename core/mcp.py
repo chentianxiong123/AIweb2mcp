@@ -63,6 +63,12 @@ async def aiweb2mcp_handshake(
 
     Returns:
         你的专属 token + 使用说明。失败时返回 `{"error": ...}`，看返回判断。
+
+    Error codes：
+      - BAD_OPTIONS   控制台选型配置非法/未维护，未签发绑定。控制台修正后再握手。
+      - INTERNAL_ERROR 未知错误。
+
+    Note：同一个 token 只握手一次。换新对话窗口/换平台/丢 token 时才重新握手。
     """
     import uuid
 
@@ -198,6 +204,25 @@ async def webchat(
 
     Returns:
         模型回答文本。失败时返回 `{"error": ...}`，看返回判断。
+
+    Error codes（返回 JSON 的 `error` 字段，下游按码分支，勿解析中文猜）:
+      - NOT_BOUND         token 未绑定上游 / 未握手。调 handshake 拿新 token。
+      - NOT_LOGGED_IN     上游登录过期。提示用户去控制台重新登录（login/start）。
+      - SESSION_LOST      上游会话丢失。重试一次，仍失败则提示重建会话。
+      - CAPTCHA           上游要求验证码。提示用户到浏览器里过验证码。
+      - SELECTOR_MISS     平台改版，选择器未命中。报修（报平台+页面 URL）。
+      - UPLOAD_FAILED     上传未落地/类型不在白名单。换文件或把内容塞 prompt。
+      - BUNDLE_FAILED     多文件打包失败。拆开逐个 files 传。
+      - GATE_BUSY         任务闸门忙（归档/登录检测占用）。稍后重试。
+      - TIMEOUT           等待回答超时。重试一次。
+      - PLATFORM_COOLDOWN 上游冷却中。按 message 里的剩余秒等待。
+      - BAD_OPTIONS       控制台选型配置非法/未维护。控制台修正配置。
+      - INTERNAL_ERROR    未知错误。查服务端日志。
+
+    Example（三步）:
+      1. list_web_llms()  → 看有哪些平台
+      2. aiweb2mcp_handshake(platform="<key>")  → 拿 token（整个对话复用它）
+      3. webchat(prompt="...", token="<token>")  → 提问；续接每轮都传同一 token
     """
     if not token:
         return NEED_TOKEN

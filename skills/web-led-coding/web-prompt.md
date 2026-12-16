@@ -51,6 +51,27 @@
 只输出代码和这一句；禁止输出任何工具调用、JSON、指令格式。
 ```
 
+## 喂 web 大模型：小文件用 prompt，大文件用 files
+
+本地执行者拼 `webchat` 时选参数（**二选一，别混**）：
+
+| 文件大小 | 用什么 | 原因 |
+|---|---|---|
+| 小（≲15KB） | `prompt` 内嵌 | 直接读进模板文本，简单 |
+| 大（>15KB） | `files` 直传 | prompt 会截断/爆 token，文件走 base64 直传不占 prompt |
+| 图片/二进制 | `files` 直传 | 只能直传，不能塞 prompt |
+
+```
+# 大文件：files=[{name: "core/login.py", b64: <base64>}]（客户端 b64encode，零 token）
+webchat(prompt="[请输出] 修改后的 core/login.py 完整代码……", token=T, files=files)
+
+# 小文件：直接内嵌
+webchat(prompt="[当前文件内容]\n```python\n<全文>\n```\n……", token=T)
+```
+
+> 平台白名单只放行文本后缀（.py/.ts 多数不放行，服务端自动改名 .txt 直传）。
+> 图片走 `images`，不走 `files`（files 是文本/文档口）。
+
 ## 模板契约（web 大模型侧）
 
 - 只喂**文本**：文件内容 + 测试结果 + 输出要求（+第二轮起的主导者角色词）
