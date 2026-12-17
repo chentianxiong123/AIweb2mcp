@@ -169,8 +169,9 @@ print("OK")
 
 def test_disabled_value_cannot_be_default(tmp_path):
     """后端兜底：当前模型/选型默认是禁用值 → 拒绝落盘（页面拦不住时也不行）。"""
-    import core.config as c
     import pytest
+
+    import core.config as c
 
     data = tmp_path / "platforms.json"
     data.write_bytes(c.PLATFORM_DATA.read_bytes())

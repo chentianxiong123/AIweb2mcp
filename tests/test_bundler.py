@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import base64
-import os
 from pathlib import Path
 
 import pytest
@@ -159,8 +158,10 @@ class TestBundler:
             b.merge()
 
     def test_digest_stable(self):
-        b1 = Bundler(); b1.stage("a.py", _b64("x"))
-        b2 = Bundler(); b2.stage("a.py", _b64("x"))
+        b1 = Bundler()
+        b1.stage("a.py", _b64("x"))
+        b2 = Bundler()
+        b2.stage("a.py", _b64("x"))
         assert b1.digest() == b2.digest()
 
 

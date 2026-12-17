@@ -6,14 +6,12 @@
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 import core.config as c
-from pathlib import Path as P
 
 PROJ = Path(__file__).resolve().parent.parent
 
@@ -25,9 +23,9 @@ def client(tmp_path: Path, monkeypatch) -> TestClient:
     data.write_bytes((PROJ / "platforms_data.json").read_bytes())
     monkeypatch.setattr(c, "PLATFORM_DATA", data)
     c.reload_providers()
-    import ui_server
     # 任务日志指到 tmp，防污染真实 data/tasks.json
     import core.tasks as T
+    import ui_server
     saved_log = list(T._LOG)
     T._LOG[:] = []
     yield TestClient(ui_server.app)

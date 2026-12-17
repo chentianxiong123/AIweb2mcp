@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field
 from core import ask
 from core.config import (
     drop_platform_model,
-    load_providers,
     platform_models,
     platform_options,
     rename_platform_model,
@@ -33,12 +32,6 @@ def api_set_enabled(req: EnabledReq) -> dict:
 @router.get("/api/platforms")
 def api_platforms() -> list[dict]:
     return ask.list_llms()
-
-
-@router.get("/api/platforms/models")
-def api_platform_models() -> dict:
-    """所有平台支持的模式（模型）清单：{平台key: [模式名, ...]}。"""
-    return {k: platform_models(k)["list"] for k in load_providers()}
 
 
 @router.get("/api/platforms/{key}/models")

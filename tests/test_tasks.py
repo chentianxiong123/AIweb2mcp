@@ -152,7 +152,8 @@ def test_clear_tasks_modes(tmp_path, monkeypatch):
         assert T.preview_clear(mode="filtered", status="error")["matched"] == 2
         r = T.clear_tasks(mode="filtered", status="error")
         assert r == {"deleted": 2, "remaining": 2}
-        assert T.preview_clear(mode="before", before=1250.0)["matched"] == 1  # 剩 c2(ts=1200)、c3(ts=1300)：<1250 只有 c2
+        # 剩 c2(ts=1200)、c3(ts=1300)：<1250 只有 c2
+        assert T.preview_clear(mode="before", before=1250.0)["matched"] == 1
         r = T.clear_tasks(mode="before", before=1250.0)
         assert r == {"deleted": 1, "remaining": 1}
         r = T.clear_tasks(mode="all", confirm="CLEAR")

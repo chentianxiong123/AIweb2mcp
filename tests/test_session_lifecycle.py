@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import time
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -18,7 +17,6 @@ import pytest
 import core.sessions as sm
 import core.tasks as T
 from core import errors as E
-
 
 # ---------------------------------------------------------------- 1. 续接复 bind 快照语义
 
@@ -87,9 +85,7 @@ async def _session_alive_msg_area_empty() -> bool:
     # 压缩轮询（避免测试等满 4s）：monkeypatch time.monotonic 无意义，直接接受 ~4s？
     # 用 patch asyncio.sleep 直接返回、并让 deadline 一次到底 → 快路径
     import core.async_driver as AD
-    import time as _t
 
-    real_mono = _t.monotonic
     fast = [0]
 
     def _fast_mono():
@@ -260,6 +256,7 @@ def _mock_patch(module, attr, val):
 def test_prune_idle_removes_zero_call_old_tokens(tmp_path, monkeypatch) -> None:
     """calls=0 且创建超过 TTL 的 token 被清；calls>0 的绝不删。"""
     import time as _t
+
     import core.config as cfg
     monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)  # TTL=1h
 
@@ -287,6 +284,7 @@ def test_prune_idle_removes_zero_call_old_tokens(tmp_path, monkeypatch) -> None:
 def test_prune_idle_keeps_zero_call_fresh(tmp_path, monkeypatch) -> None:
     """calls=0 但在缓冲内（刚握手）的 token 保留。"""
     import time as _t
+
     import core.config as cfg
     monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)
     p = sm.SessionPool(tmp_path / "sessions.json")
@@ -300,6 +298,7 @@ def test_prune_idle_keeps_zero_call_fresh(tmp_path, monkeypatch) -> None:
 def test_prune_idle_disabled_when_ttl_zero(tmp_path, monkeypatch) -> None:
     """TTL=0（配置关闭清理）→ 什么都不删。"""
     import time as _t
+
     import core.config as cfg
     monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 0.0)
     p = sm.SessionPool(tmp_path / "sessions.json")
@@ -313,6 +312,7 @@ def test_prune_idle_disabled_when_ttl_zero(tmp_path, monkeypatch) -> None:
 def test_bind_triggers_prune_idle(tmp_path, monkeypatch) -> None:
     """bind 自动触发 prune_idle（惰性：握手前清死 token）。"""
     import time as _t
+
     import core.config as cfg
     monkeypatch.setattr(cfg, "get_idle_token_ttl", lambda: 1.0)
     p = sm.SessionPool(tmp_path / "sessions.json")

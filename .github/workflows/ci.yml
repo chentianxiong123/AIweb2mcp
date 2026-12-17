@@ -1,0 +1,72 @@
+name: CI
+
+# 只跑**可验证、无外部依赖**的检查：
+#   - pytest（单元/契约测试，全部用 mock/fixture，不碰真实上游与真实 data/）
+#   - ruff + mypy（Python 静态检查）
+#   - 前端 tsc + vite build
+#
+# **不跑**：Docker 构建（无 GPU/未验证，见 docs/docker-caveats.md）、真实上游发问
+#   （消耗额度 + 可能触发风控 + 需要人工登录态）。
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: backend (pytest + ruff + mypy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest ruff mypy
+
+      - name: ruff（静态检查）
+        run: ruff check core/ api/ tools/ tests/
+
+      - name: mypy（类型检查）
+        run: mypy core/ api/
+
+      - name: pytest（单元 + 契约测试）
+        run: pytest -q
+
+  frontend:
+    name: frontend (tsc + vite build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package.json
+
+      # 注意：仓库**未提交 package-lock.json**（本地开发用 npm install 生成，
+      # 未纳入版本管理）——所以 CI 用 npm install 而不是 npm ci（后者需要 lock）。
+      - name: 安装依赖
+        run: npm install --no-audit --no-fund
+
+      - name: 类型检查（i18n key 类型约束也在这步生效）
+        run: npx tsc --noEmit
+
+      - name: 构建
+        run: npm run build

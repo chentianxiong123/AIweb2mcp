@@ -37,6 +37,25 @@
 | v2 | 同一项目改为 MCP Server | 🪦 归档 |
 | **v3（当前，tag v9）** | 原创核心 + 管理台 + MCP 工具 + 归档 schema v1 | 🟢 主线 |
 
+## 平台支持（10 家，全部实测）
+
+| 平台 | 发问 | 续接 | 上传（拖拽） | 档位 | 归档 |
+|---|---|---|---|---|---|
+| 豆包 doubao | ✅ | ✅ | ✅ | 快速/专家 | ✅ DOM |
+| DeepSeek | ✅ | ✅ | ✅ | —（只有深度思考/智能搜索开关） | ✅ DOM |
+| Kimi | ✅ | ✅ | ✅ | —（思考档不维护，用平台默认） | ✅ API |
+| 千问（国内） | ✅ | ✅ | ✅ | Qwen-快速/Qwen3.7-Max | ✅ API |
+| 千问（国际） | ✅ | ✅ | ✅ | 3 档 | ✅ API |
+| 智谱清言（老版） | ✅ | ✅ | ✅ | GLM-5.4/5.3/5.3-Flash | ✅ 被动拦截 |
+| 腾讯元宝 | ✅ | ✅ | ✅ | —（回答模式不维护） | ✅ DOM |
+| 秘塔 AI 搜索 | ✅ | ✅ | ✅ | 简洁/深入 | ✅ API |
+| 商汤商量 | ✅ | ✅ | ✅ | SenseNova-V6.5-Pro | ✅ DOM |
+| 文心助手 | ✅ | ✅ | ✅ | —（会话模式不维护） | ✅ API |
+
+> 档位口径（2026-12-16 简化）：**只维护真模型 + 真开关**；思考/回答/会话模式、平台没提供的
+> 档位、页面已无控件的维度 → 不写进配置（连占位都不留）。详见
+> [配置简化决策](docs/config-simplification-decision.md)。
+
 ## 核心能力
 
 - **MCP 工具（3 个）**：`list_web_llms` / `aiweb2mcp_handshake` / `webchat`
@@ -74,36 +93,50 @@ core/                 原创核心层
 ├── sessions.py        持久会话池（token → 上游会话绑定，无 token 账）
 ├── scheduler.py       per-platform 锁 + 冷却
 ├── tasks.py           任务日志
-├── archive.py         归档（BaseAdapter + iter_sessions 流式 + 每会话 JSON）
-├── mcp.py             MCP 工具定义（6 个）
+├── archive.py         归档（BaseAdapter + iter_sessions 流式 + 每会话 JSON；10 平台适配器）
+├── mcp.py             MCP 工具定义（**3 个**：handshake / list_web_llms / webchat）
 ├── login*.py / cookies.py  登录与登录态
 ├── sysapi.py / lock.py     系统通知 / 文件锁
 ui_server.py           FastAPI 管理台 + /mcp 挂载
 server.py              MCP 入口（stdio / HTTP）
-skills/web-led-coding/   web 主导写代码 skill（SKILL.md + web-prompt.md，激活式）
-web/                   React 管理台
+skills/
+├── web-led-coding/       web 主导写代码 skill（SKILL.md + web-prompt.md，激活式）
+└── maintaining-aiweb2mcp/  **本项目维护规范**（红线/契约/流程/坑，给 AI 看）
+tools/                 运维脚本 + aiweb2mcpctl.py（doctor/status/platforms/config/archive）
+web/
+├── src/api/            前端 API 按域拆分（client / types.<域> / <域> / index）
+├── src/components/     管理台组件（platform/ tasks/ 子目录拆巨石）
+├── src/hooks/          useDashboardData（轮询聚合）
+└── src/lib/            i18n（key 类型受约束）+ api re-export
 tests/                 单元测试 + mock 网站 + e2e（不打真上游）
-docs/                  设计决策与调研（见下）
-platforms_data.json  平台选择器数据
+docs/                  设计决策与调研（**索引见 docs/README.md**）
+platforms_data.json  平台选择器数据（30 种 key；档位只维护真模型+真开关）
 ```
 
-**文档索引**：[架构与绑定](docs/architecture-token-binding.md) ·
-[归档 schema（冻结）](docs/archive-schema.md) · [平台模型范式](docs/platform-models-paradigm.md) ·
-[商汤 DOM 归档](docs/sensetime-dom-archive.md) ·
+**文档索引**：[docs/README.md](docs/README.md)（按任务查）——
+[平台契约（单一标准）](docs/platform-contract.md) · [平台模型范式](docs/platform-models-paradigm.md) ·
+[配置简化决策](docs/config-simplification-decision.md) · [架构与绑定](docs/architecture-token-binding.md) ·
+[归档 schema（冻结）](docs/archive-schema.md) · [归档设计](docs/archive-design.md) ·
 [token 口径](docs/token-accounting.md) · [事件驱动等待](docs/event-driven-wait.md) ·
-[验证码](docs/captcha-event.md) · [并发](docs/concurrency.md) ·
+[文件上传](docs/file-upload.md) · [验证码](docs/captcha-event.md) · [并发](docs/concurrency.md) ·
 [指纹与反检测](docs/browser-stealth.md) · [驱动抽象](docs/driver-abstraction.md) ·
-[健壮性调研](docs/robustness-research.md)
+[项目结构](docs/project-structure.md) · [重构框架](docs/refactor-framework.md)
 
 ## 部署
 
 ```bash
 python3 -m venv venv && ./venv/bin/pip install -r requirements.txt
-cd web && pnpm install && pnpm build && cd ..
+cd web && npm install && npm run build && cd ..
 ./venv/bin/python ui_server.py --port 8789     # Web 管理台 http://127.0.0.1:8789
                                                # MCP 端点 http://127.0.0.1:8789/mcp
 ./venv/bin/python server.py                    # 或 MCP stdio
+
+# 部署后自检（AI 维护时先跑；退出码 0=全过）
+./venv/bin/python tools/aiweb2mcpctl.py doctor
 ```
+
+**本项目维护规范**：`skills/maintaining-aiweb2mcp/SKILL.md`——红线、契约入口、
+平台适配流程、归档红线、配置纪律、验真清单、常见坑速查（**给 AI/人接手时先读这个**）。
 
 控制面板可调：浏览器类型、persistent/cdp、CDP 地址、提问间隔、**超时**、
 无头模式、平台启停、模型/选型配置（default / maintained，未勾选=禁用项）、登录态。
@@ -131,6 +164,12 @@ cd web && pnpm install && pnpm build && cd ..
 看 `skills/web-led-coding/`。核心：**web 大模型主导、本地小模型执行**，激活式（不绑死）。
 - 两轮节奏：**第一轮只发业务背景**（会话标题=首条提问，必须干净）→ **第二轮起**才发主导者 skill 词
 - 红线：web 只输出代码（无工具格式）；小模型写回的对象=本轮读的文件；测试真跑
+
+## CI
+
+`.github/workflows/ci.yml` 只跑**可验证、无外部依赖**的检查：
+pytest（mock/fixture，不碰真实上游与真实 `data/`）· ruff · mypy · 前端 tsc + vite build。
+**不跑** Docker 构建（未验证、无 GPU，见 [docker-caveats](docs/docker-caveats.md)）与真实上游发问。
 
 ## 测试
 

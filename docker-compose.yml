@@ -1,6 +1,11 @@
-# ⚠️ 不推荐实际使用 —— 草稿，未构建未验证。
+# ⚠️ 不推荐实际使用 —— 形态样板，**未构建未验证**。
 #
-# 见 docs/docker-caveats.md：无真 GPU、登录窗口要转发、通知发不出来。
+# 硬伤见 docs/docker-caveats.md：Xvfb 无真 GPU（WebGL=SwiftShader 指纹暴露）、
+# 登录窗口看不见要 VNC/X11 转发、通知发不出来。仓库保留此文件仅为形态完整。
+# 真部署 = 裸机 + 系统 Chrome + 真 GPU。
+#
+# 容器内可用自检 CLI（AI 维护时先跑）：
+#   docker compose exec web2mcp python tools/aiweb2mcpctl.py doctor
 #
 #   docker compose up -d
 #   docker compose logs -f
@@ -22,5 +27,12 @@ services:
       AIWEB2MCP_DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+    # 健康检查：管理台 API（不碰浏览器）
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8789/api/platforms',timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     # Xvfb 在 CMD 里启动；如改用独立 Xvfb 服务可取消下面注释
     # depends_on: [xvfb]

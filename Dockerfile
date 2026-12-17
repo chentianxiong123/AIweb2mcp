@@ -33,7 +33,16 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+# 前端构建（多阶段：builder 装 node 构 dist，最终镜像只带 dist）
+FROM node:22-slim AS web-builder
+WORKDIR /web
+COPY web/package.json ./
+RUN npm install --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 COPY . .
+COPY --from=web-builder /web/dist ./web/dist
 
 # 数据卷：种子 profile / 登录态 / 任务日志 / 设置 都在 data/
 VOLUME ["/app/data"]

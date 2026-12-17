@@ -51,8 +51,10 @@ def test_platform_lock_serializes_same_platform():
 
     t1 = threading.Thread(target=worker, args=("a",))
     t2 = threading.Thread(target=worker, args=("b",))
-    t1.start(); t2.start()
-    t1.join(); t2.join()
+    t1.start()
+    t2.start()
+    t1.join()
+    t2.join()
     # 一定是一进一出完整交错（没有 a-in a-in 那种并发）
     assert order[0].endswith("-in") and order[1].endswith("-out")
 
@@ -71,8 +73,10 @@ def test_platform_lock_different_platforms_concurrent():
 
     t1 = threading.Thread(target=worker, args=("a", l1))
     t2 = threading.Thread(target=worker, args=("b", l2))
-    t1.start(); t2.start()
-    t1.join(timeout=5); t2.join(timeout=5)
+    t1.start()
+    t2.start()
+    t1.join(timeout=5)
+    t2.join(timeout=5)
     assert sorted(got) == ["a", "b"]
 
 

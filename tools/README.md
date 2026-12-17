@@ -14,6 +14,8 @@
 |---|---|---|
 | `del_metaso_browser_sessions.py` | 删**秘塔**网页侧边栏会话 | `all` 全删 / `<关键词>` 只删含词 / `--dry` 只列出 |
 | `del_sensetime_browser_sessions.py` | 删**商汤**网页侧边栏会话 | 同上（商汤需先展开侧边栏，脚本自动处理） |
+| `del_qwen_browser_sessions.py` | 删**千问（国内版）**网页侧边栏会话 | 同上（悬停出菜单→删除此对话→确认） |
+| `list_sensetime_sessions.py` | **只读**列商汤侧边栏会话标题（不删任何东西） | 无参全列 / `<关键词>` 只列含词 |
 | `del_archive_one.py` | 删**本地归档**单条记录（按 session_id/cid） | 见脚本头注释 |
 | `del_archive_all.py` | 清空**本地归档**（data/archive 下会话记录） | 见脚本头注释 |
 | `make_bare_profile.sh` | 造一个干净的裸 Chrome profile（登录态重置前用） | `bash tools/make_bare_profile.sh <platform>` |

@@ -105,7 +105,6 @@ def test_release_does_not_go_negative():
 
 def test_login_marker_rejects_chat(monkeypatch, tmp_path):
     import core.login_gate as lg
-    from core.config import DATA_DIR
     marker_file = tmp_path / "login_marker.json"
     monkeypatch.setattr(lg, "MARKER", marker_file)
     # task_gate 用 `from ... import login_active` 绑进自己命名空间，必须 patch 那里
@@ -125,6 +124,7 @@ def test_login_marker_rejects_chat(monkeypatch, tmp_path):
 def test_login_marker_pid_alive(monkeypatch, tmp_path):
     import json
     import os
+
     import core.login_gate as lg
     marker_file = tmp_path / "login_marker.json"
     monkeypatch.setattr(lg, "MARKER", marker_file)

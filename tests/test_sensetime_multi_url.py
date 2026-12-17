@@ -15,10 +15,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from core.archive import SenseTimeAdapter
-from core.config import get_provider
 
 
-def _fake_page_with_dom(raw_msgs: list[dict]) -> "MagicMock":
+def _fake_page_with_dom(raw_msgs: list[dict]) -> MagicMock:
     """构造一个 fake page：evaluate() 直接返回预设的 DOM 解析结果（模拟 JS 跑完的输出）。
 
     SenseTimeAdapter._read_messages 里对 page.evaluate 的调用有两处：
@@ -26,7 +25,6 @@ def _fake_page_with_dom(raw_msgs: list[dict]) -> "MagicMock":
       2) _read_websearch（返回已展开容器文本，这里没有 → 空列表）
     用 side_effect 按调用顺序返回。
     """
-    import asyncio
     page = MagicMock()
     results = [raw_msgs, []]  # 主 JS → websearch 兜底
     calls = {"n": 0}

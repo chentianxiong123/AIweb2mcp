@@ -564,10 +564,6 @@ def get_idle_token_ttl() -> float:
     return float(_settings().get("idle_token_ttl", 1.0))
 
 
-def set_idle_token_ttl(hours: float) -> None:
-    _update(idle_token_ttl=max(0.0, float(hours)))
-
-
 def get_mode() -> str:
     """运行模式：persistent=自带profile / cdp=连真浏览器。"""
     m = str(_settings().get("mode", "persistent"))

@@ -2,7 +2,6 @@
 
 标记 -m mock：需要 mock 站点 + ui_server 跑着才过（手动跑，CI 默认 skip）。
 """
-import re
 
 import pytest
 
@@ -32,8 +31,8 @@ def test_archive_panel_shows_source_title_and_url():
 @pytest.mark.mock
 def test_archive_source_type_has_source_field():
     """ArchiveSource 接口含 source 字段（商汤 DOM 路线只有 title+source）。"""
-    from pathlib import Path
     import re as _re
+    from pathlib import Path
 
     src = Path("web/src/lib/api.ts").read_text()
     m = _re.search(r"interface ArchiveSource\s*\{([^}]+)\}", src)

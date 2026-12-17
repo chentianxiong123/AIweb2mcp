@@ -1,20 +1,19 @@
 """单元测试：核心纯逻辑（不依赖浏览器/网络/登录，可 CI 跑）。"""
 
+import os
 import re
 import tempfile
-import os
 
 import pytest
 
-from core.config import load_providers, get_browser, get_provider
 from core.async_driver import AsyncWebDriver
+from core.config import get_browser, get_provider, load_providers
+from core.lock import ProfileLock
 
 
 def test_enabled_switch(tmp_path, monkeypatch):
     """供应商启停：set_enabled 持久化 + list_llms 返回 enabled（默认开）。"""
-    from core import ask
-
-    from core import state_store
+    from core import ask, state_store
     monkeypatch.setattr(state_store, "STATE_FILE", tmp_path / "state.json")
     r = ask.set_enabled("deepseek", False)
     assert r == {"platform": "deepseek", "enabled": False}
@@ -28,9 +27,7 @@ def test_enabled_switch(tmp_path, monkeypatch):
 
 def test_enabled_map_and_login(tmp_path, monkeypatch):
     """_enabled_map：启停开关(默认开) 且 已登录 才参与轮换。"""
-    from core import ask
-
-    from core import state_store
+    from core import ask, state_store
     monkeypatch.setattr(state_store, "STATE_FILE", tmp_path / "state.json")
     # 未登录 → 全 False（login 为空）
     m = ask._enabled_map()
@@ -44,7 +41,6 @@ def test_enabled_map_and_login(tmp_path, monkeypatch):
     assert m["deepseek"] is True
     assert m["doubao"] is False  # 启停关 → 不参与
     assert m["kimi"] is False  # 未登录 → 不参与
-from core.lock import ProfileLock
 
 
 def test_load_providers():
@@ -213,7 +209,7 @@ def test_profile_lock():
 
 
 def test_mode_default():
-    from core.config import set_cdp_url, get_mode, set_mode
+    from core.config import get_mode, set_cdp_url, set_mode
 
     set_mode("persistent")
     set_cdp_url("")

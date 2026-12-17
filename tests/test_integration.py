@@ -22,8 +22,9 @@ def test_browser_start():
 def test_check_login():
     """打开平台页检测登录态（不要求已登录）。走 hub 辅助页。"""
     import asyncio
-    from core.hub import BrowserHub
+
     from core.config import set_headless
+    from core.hub import BrowserHub
 
     set_headless(True)
     try:
@@ -65,6 +66,7 @@ def test_cdp_mode():
 def test_check_all():
     """全自动健康检查：遍历所有平台检测登录态（需浏览器）。走 hub。"""
     import asyncio
+
     from core.hub import BrowserHub
 
     async def run():

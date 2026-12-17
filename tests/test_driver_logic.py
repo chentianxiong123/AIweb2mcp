@@ -77,7 +77,6 @@ def _set_count(locs: dict, sel: str, n: int) -> None:
 
 
 async def _run(coro):
-    import asyncio
     return await coro
 
 
@@ -269,7 +268,6 @@ async def _test_st_set_model_missing_item_selector_raises_impl() -> None:
     prov = _provider("sensetime")
     prov.models = dict(prov.models, item_selector="")  # 缺 item_selector
     _set_count(locs, prov.models["selector"], 1)
-    cur = _make_loc('[class*="ModelSelector_text__"]', locs)
     _set_count(locs, '[class*="ModelSelector_text__"]', 0)  # 当前非目标 → 走切换
     drv = SenseTimeDriver(p, prov)
     with patch("core.async_driver._input_guard") as g:
