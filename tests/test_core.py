@@ -99,9 +99,12 @@ def test_provider_fields():
     assert ps["deepseek"].input_selector == "textarea"
     assert ps["doubao"].input_selector == '[contenteditable="true"]'
     assert ps["deepseek"].conversation_id_pattern
-    # metaso：全列（含占位「深度研究」）；maintained 缺省=全维护，此处显式声明
-    assert ps["metaso"].models["list"] == ["简洁", "深入", "深度研究"]
+    # metaso：2026-12-16 简化后只留 简洁/深入（深度研究已废）
+    assert ps["metaso"].models["list"] == ["简洁", "深入"]
     assert ps["metaso"].models["maintained"] == ["简洁", "深入"]
+    # 思考/回答/会话模式类平台不再维护档位（kimi/yuanbao/wenxin）
+    for pid in ("kimi", "yuanbao", "wenxin"):
+        assert not ps[pid].models, (pid, ps[pid].models)
 
 
 def test_provider_has_no_dead_fields():
@@ -110,6 +113,30 @@ def test_provider_has_no_dead_fields():
     for dead in ("verified", "send_enter", "supports_image", "genimage_prefix",
                  "image_referer", "image_id_pattern", "extra"):
         assert not hasattr(p, dead), f"{dead} 是死字段，应删"
+
+
+def test_only_real_models_and_switches_maintained():
+    """2026-12-16 简化裁决：只维护真模型 + 真开关（防假档位回流）。
+
+    - models 只在 6 家声明（doubao/qwen/qwen_intl/zhipu/sensetime/metaso）
+    - kimi/yuanbao/wenxin 的思考/回答/会话模式 → 不维护（用平台默认）
+    - options 只在 deepseek/sensetime（全 toggle）
+    - metaso 搜索范围维度已废除（页面已无该控件）
+    - 平台没提供的档位不进 list（metaso 深度研究 / sensetime Video-Beta）
+    """
+    ps = load_providers()
+    with_models = {k for k, p in ps.items() if p.models and p.models.get("list")}
+    assert with_models == {"doubao", "qwen", "qwen_intl", "zhipu", "sensetime", "metaso"}, with_models
+    with_options = {k for k, p in ps.items() if p.options}
+    assert with_options == {"deepseek", "sensetime"}, with_options
+    assert set(ps["deepseek"].options) == {"深度思考", "联网搜索"}
+    assert set(ps["sensetime"].options) == {"深度思考", "联网"}
+    for p in ps.values():
+        for cfg in (p.options or {}).values():
+            assert cfg.get("type") == "toggle", (p.key, cfg)
+    assert ps["metaso"].models["list"] == ["简洁", "深入"]
+    assert ps["sensetime"].models["list"] == ["SenseNova-V6.5-Pro"]
+    assert "极致" not in ps["zhipu"].models["list"]
 
 
 def test_get_provider_unknown():

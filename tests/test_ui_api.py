@@ -59,12 +59,10 @@ def test_unknown_platform_options_404(client: TestClient) -> None:
 # ---------------------------------------------------------------- 选型 GET
 
 def test_get_options_includes_type(client: TestClient) -> None:
+    # metaso 的搜索范围维度 2026-12-16 已废除 → 空
     r = client.get("/api/platforms/metaso/options")
     assert r.status_code == 200
-    body = r.json()
-    assert body["搜索范围"]["type"] == "single"
-    assert body["搜索范围"]["default"] == "全网"
-    assert body["搜索范围"]["maintained"] == ["全网"]
+    assert r.json() == {}
 
 
 def test_get_sensetime_options_toggle(client: TestClient) -> None:

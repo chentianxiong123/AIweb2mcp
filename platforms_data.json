@@ -243,18 +243,6 @@
   "answer_selector": "[class*=\"process-flow__group\"]",
   "verification_note": "2026-12-16 新会话实测：URL /chat/<uuid>；输入 Lexical [data-lexical-editor]；生成判定=发送键停止态（send-button-container.stop，生成中可见、完成消失，与商汤Stop同机制）；思考状态 process-flow__status（思考中→思考已完成）；回答段 process-flow__entry-content。模型 快速/进阶。",
   "last_message_only": true,
-  "models": {
-   "list": [
-    "快速",
-    "进阶"
-   ],
-   "default": "快速",
-   "maintained": [
-    "快速",
-    "进阶"
-   ],
-   "selector": ".current-model span:has-text('{model}')"
-  },
   "user_message_selector": "[class*=\"user-content__text\"]",
   "done_text": "",
   "upload": {
@@ -393,15 +381,13 @@
    "list": [
     "GLM-5.4",
     "GLM-5.3",
-    "GLM-5.3-Flash",
-    "极致"
+    "GLM-5.3-Flash"
    ],
    "default": "GLM-5.3-Flash",
    "maintained": [
     "GLM-5.4",
     "GLM-5.3",
-    "GLM-5.3-Flash",
-    "极致"
+    "GLM-5.3-Flash"
    ],
    "selector": "span.think-label",
    "item_selector": "span.item-name"
@@ -436,21 +422,6 @@
  "yuanbao": {
   "name": "腾讯元宝",
   "url": "https://yuanbao.tencent.com/",
-  "models": {
-   "list": [
-    "快速回答",
-    "深度思考",
-    "专家模式"
-   ],
-   "default": "快速回答",
-   "maintained": [
-    "快速回答",
-    "深度思考",
-    "专家模式"
-   ],
-   "selector": "button[data-thinking-mode-switcher-trigger=\"true\"]",
-   "item_selector": "button.min-h-\\[54px\\]"
-  },
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
@@ -508,8 +479,7 @@
   "models": {
    "list": [
     "简洁",
-    "深入",
-    "深度研究"
+    "深入"
    ],
    "default": "深入",
    "selector": "[class*='meta-model-tab' i] button:has-text('{model}')",
@@ -521,37 +491,12 @@
     "深入": {
      "desc": "平衡，默认模式",
      "speed": "medium"
-    },
-    "深度研究": {
-     "desc": "长文档/研究报告（未维护·禁用项）",
-     "speed": "slow"
     }
    },
    "maintained": [
     "简洁",
     "深入"
    ]
-  },
-  "options": {
-   "搜索范围": {
-    "type": "single",
-    "list": [
-     "全网",
-     "互动网页",
-     "文库",
-     "学术",
-     "所有文献",
-     "图片",
-     "视频",
-     "播客"
-    ],
-    "default": "全网",
-    "maintained": [
-     "全网"
-    ],
-    "selector": "[class*='search-kits_search-range']",
-    "item_selector": "[class*='meta-setting-item']:has-text('{value}')"
-   }
   },
   "verification_note": "upload 禁用（2026-12-15 实测）：文档直传无口（MCP 阶段拦截）；图片会话页无入口、首页隐藏 input 靠相机按钮不稳定——图片上传已禁用。解禁条件：会话页出现稳定图片入口选择器后，先配 upload_box_selector 再放开白名单。",
   "user_message_selector": "[class*=\"search-title_result-title\" i]",
@@ -605,8 +550,7 @@
   "verification_note": "2026-12-10 CDP 实测：输入 textarea、新对话=发起新对话、回答区 MarkdownTextV2_markdownTextV2（CSS Modules 前缀匹配）。generating_selector=[class*=Stop_container]（事件驱动，生成中 visible / 生成完 hidden）。user=PopUser_question-text / assistant=content_msg-container。",
   "models": {
    "list": [
-    "SenseNova-V6.5-Pro",
-    "SenseNova-V6.5-Video-Beta"
+    "SenseNova-V6.5-Pro"
    ],
    "default": "SenseNova-V6.5-Pro",
    "maintained": [
@@ -617,9 +561,6 @@
    "meta": {
     "SenseNova-V6.5-Pro": {
      "desc": "多模态智能交互，默认档"
-    },
-    "SenseNova-V6.5-Video-Beta": {
-     "desc": "视频理解（视觉模型），未维护"
     }
    }
   },
@@ -682,19 +623,6 @@
   "last_message_only": true,
   "user_message_selector": "[class*=\"cs-question-pure-text\"]",
   "verification_note": "2026-12-16 发问级实测：URL /search/<数字>；输入 #chat-textarea（Enter 发送）；整轮回答容器 div.ai-entry-block（内 cosd-markdown→marklang，流式期间 marklang 数量会变，不能按 marklang 取）；生成信号 cosd-markdown-loading（生成中出现、完成消失）；用户气泡 cs-question-pure-text。模式仅「对话」。",
-  "models": {
-   "list": [
-    "对话",
-    "任务"
-   ],
-   "default": "对话",
-   "maintained": [
-    "对话",
-    "任务"
-   ],
-   "selector": "button.ci-input-mode-button",
-   "item_selector": "button.ci-input-mode-item"
-  },
   "upload": {
    "box_selector": null
   }

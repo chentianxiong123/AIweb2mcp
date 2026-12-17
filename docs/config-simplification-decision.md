@@ -157,7 +157,36 @@
   迁到 options 后，新会话才用新维度——**老会话继续按旧值跑，不得报错**（续接第一红线）
 - 下游模型看到的 `model` 参数语义要写进 MCP docstring：它到底传"模型"还是"思考档"
 
-## 八、一句话结论
+## 八、执行结果（2026-12-16 已落地）
+
+**① 全局设置**：补 `archive_page_delay_ms` / `api_request_delay_ms` / 打字节奏 3 项进
+`SettingsReq` + `api_settings` + SettingsPanel（「运行节奏」分组 + 中英 i18n）→ 22/25 可配。
+
+**② 平台级瘦身**：44 → **30 种 key**，298 → **240 字段**。
+
+**③ 档位简化（用户决策：不做细致化选项，只维护适配过的）**：
+
+| 平台 | models（维护） | options（维护） |
+|---|---|---|
+| doubao | 快速、专家 | — |
+| qwen | Qwen-快速、Qwen3.7-Max | — |
+| qwen_intl | Qwen3.7-Plus、Qwen4-Max、Qwen3.8-Max | — |
+| zhipu | GLM-5.4、GLM-5.3、GLM-5.3-Flash | — |
+| sensetime | SenseNova-V6.5-Pro | 深度思考、联网 |
+| metaso | 简洁、深入 | — |
+| deepseek | — | 深度思考、智能搜索 |
+| kimi / yuanbao / wenxin | —（思考/回答/会话模式 → 不维护，用平台默认） | — |
+
+**废除**：metaso 深度研究、metaso 搜索范围（页面已无控件）、sensetime Video-Beta、
+zhipu 极致、kimi 快速/进阶、yuanbao 快速回答/深度思考/专家模式、wenxin 对话/任务。
+
+**原则落地**：不维护的档位**连占位都不写进配置** → 控制台只显示真能用的档位，
+用户不会选到点不动的选项；`tests/test_core.py::test_only_real_models_and_switches_maintained`
+锁死该口径防回流。
+
+**MCP 工具面不变**：仍只选平台（`handshake(platform)`），模型/开关由控制台配置、握手冻结。
+
+## 九、一句话结论
 
 **配置不是"太多"而是"层错了"**：让用户能配的只有**档位**和**节奏**（意图），
 选择器（代码事实）归代码、维护期靠"重新探索配置"流程修；

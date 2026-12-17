@@ -96,6 +96,26 @@ cid 一经绑定**绝不覆盖**：续接轮的普通提问不得被误记为会
 
 能力结构细则见 `docs/platform-models-paradigm.md`（维度/互斥冻结范式）。
 
+#### A5c. 档位维护裁决（2026-12-16）
+
+**只维护“真模型”与“真开关”**，其余一律不维护（配置里不写、运行时不动作）：
+
+| 类别 | 例子 | 裁决 |
+|---|---|---|
+| 真模型（可切、已实测） | doubao 快速/专家、qwen Qwen-快速/Qwen3.7-Max、qwen_intl 3 档、zhipu GLM-5.4/5.3/5.3-Flash、sensetime SenseNova-V6.5-Pro | ✅ 维护 |
+| 真开关（页面有开关、能点） | deepseek 深度思考/智能搜索、sensetime 深度思考/联网 | ✅ 维护 |
+| 思考/回答/会话模式 | kimi 快速/进阶、yuanbao 快速回答/深度思考/专家模式、wenxin 对话/任务、zhipu 极致 | ❌ **不维护**（平台默认即可） |
+| 平台未提供的档位 | metaso 深度研究、sensetime SenseNova-V6.5-Video-Beta（视频理解） | ❌ 不维护 |
+| 过时控件 | metaso 搜索范围（页面已无 `search-kits_search-range`/`meta-setting-item`） | ❌ 已废除 |
+| 技能入口（不是档位） | doubao PPT/生图/写作、wenxin 文档写作/代码应用、yuanbao 生图/生视频/PPT、metaso 文本/好看 | ❌ 不是能力，不进配置 |
+
+后果：
+- `models` 只在 **doubao / qwen / qwen_intl / zhipu / sensetime / metaso** 声明；
+  **kimi / yuanbao / wenxin** 不声明（= 平台默认档，握手冻结的 model 为空）。
+- `options` 只在 **deepseek / sensetime** 声明（全是 toggle 型）。
+- 下游 MCP 工具面不变：仍只选平台，模型/开关由控制台配置、握手时冻结。
+
+
 ### A5b. 输入与发送策略
 
 | 字段 | 语义 | 规范 |

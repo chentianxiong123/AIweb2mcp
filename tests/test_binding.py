@@ -132,28 +132,31 @@ def test_global_pool_not_touched(tmp_path):
 
 
 def test_dimension_standardization():
-    """维度标准化：秘塔搜索范围为 single、商汤无假「视频理解」选项、禁用值禁设默认。"""
+    """维度标准化（2026-12-16 简化后）：只保留真模型 + 真开关。
+
+    - metaso：搜索范围维度已废除（页面早已无该控件）→ options 为空
+    - sensetime：只留 SenseNova-V6.5-Pro（视频理解已废）+ 深度思考/联网 两个开关
+    - kimi/yuanbao/wenxin：档位是思考/回答/会话模式 → 不再维护 → 无 models
+    """
     import subprocess
     import sys
     from pathlib import Path
     code = """
-import json
 import core.config as c
 from core.mcp import _default_options
 
-m = c.platform_options("metaso")
-assert m["搜索范围"]["type"] == "single", m
-assert m["搜索范围"]["default"] == "全网"
-assert m["搜索范围"]["maintained"] == ["全网"]
+assert not c.platform_options("metaso"), "metaso 搜索范围维度已废除"
 s = c.platform_options("sensetime")
-assert "视频理解" not in s, s
 assert set(s) == {"深度思考", "联网"} and all(v["type"] == "toggle" for v in s.values()), s
 models = c.platform_models("sensetime")
-assert models["list"] == ["SenseNova-V6.5-Pro", "SenseNova-V6.5-Video-Beta"]
+assert models["list"] == ["SenseNova-V6.5-Pro"], models
 assert models["maintained"] == ["SenseNova-V6.5-Pro"]
+# 思考/模式类平台不再维护档位
+for pid in ("kimi", "yuanbao", "wenxin"):
+    assert not c.platform_models(pid)["list"], (pid, c.platform_models(pid))
 # single 进快照、toggle 关不进、toggle 开可叠加
 opts = _default_options("metaso")
-assert opts == {"搜索范围": "全网"}, opts
+assert opts == {}, opts
 opts = _default_options("sensetime")
 assert opts == {"深度思考": "开"}, opts  # 深度思考默认开 → 入快照；联网默认关 → 不进
 print("OK")

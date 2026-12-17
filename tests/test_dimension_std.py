@@ -33,11 +33,8 @@ def plat_data(tmp_path: Path, monkeypatch) -> Path:
 
 def test_options_roundtrip_type_preserved(plat_data: Path) -> None:
     """选型 roundtrip：加维度→删到空 字节还原；type 字段（single/toggle）全程保真。"""
-    # 现况：秘塔搜索范围是 single、全网维护；商汤两 toggle、无「视频理解」
-    o = c.platform_options("metaso")
-    assert o["搜索范围"]["type"] == "single", o
-    assert o["搜索范围"]["default"] == "全网"
-    assert o["搜索范围"]["maintained"] == ["全网"]
+    # 现况（2026-12-16 简化后）：秘塔搜索范围维度已废除；商汤两 toggle、无「视频理解」
+    assert not c.platform_options("metaso"), "metaso 搜索范围维度已废除"
 
     s = c.platform_options("sensetime")
     assert set(s) == {"深度思考", "联网"}, s

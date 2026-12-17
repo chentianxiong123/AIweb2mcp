@@ -159,8 +159,11 @@ def test_base_set_options_toggle_skipped() -> None:
 
 async def _test_base_set_options_single_clicks_impl() -> None:
     p, locs = _fake_page()
-    prov = _provider("metaso")
-    cfg = prov.options["搜索范围"]
+    prov = _provider("metaso", options={"某范围": {"type": "single", "list": ["全网", "文库"],
+                                                  "default": "全网", "maintained": ["全网"],
+                                                  "selector": "[class*='range-open']",
+                                                  "item_selector": "[class*='range-item']:has-text('{value}')"}})
+    cfg = prov.options["某范围"]
     open_sel = cfg["selector"]
     item_sel = cfg["item_selector"].format(value="全网")
     _set_count(locs, open_sel, 1)
@@ -169,7 +172,7 @@ async def _test_base_set_options_single_clicks_impl() -> None:
     with patch("core.async_driver._input_guard") as g:
         g.return_value.__aenter__ = AsyncMock(return_value=None)
         g.return_value.__aexit__ = AsyncMock(return_value=False)
-        await drv.set_options({"搜索范围": "全网"})
+        await drv.set_options({"某范围": "全网"})
     locs[open_sel].click.assert_awaited()
     locs[item_sel].click.assert_awaited()
 
@@ -199,15 +202,18 @@ async def _test_base_set_options_single_item_not_found_raises_impl() -> None:
     from core.errors import SelectorError
 
     p, locs = _fake_page()
-    prov = _provider("metaso")
-    cfg = prov.options["搜索范围"]
+    prov = _provider("metaso", options={"某范围": {"type": "single", "list": ["全网", "文库"],
+                                                  "default": "全网", "maintained": ["全网"],
+                                                  "selector": "[class*='range-open']",
+                                                  "item_selector": "[class*='range-item']:has-text('{value}')"}})
+    cfg = prov.options["某范围"]
     open_sel = cfg["selector"]
     item_sel = cfg["item_selector"].format(value="全网")
     _set_count(locs, open_sel, 1)
     _set_count(locs, item_sel, 0)  # item 不存在
     drv = AsyncWebDriver(p, prov)
     with pytest.raises(SelectorError):
-        await drv.set_options({"搜索范围": "全网"})
+        await drv.set_options({"某范围": "全网"})
 
 
 
@@ -368,11 +374,16 @@ def test_snapshot_toggle_on_included_and_stackable() -> None:
 
 def test_snapshot_single_always_included() -> None:
     """single 默认值必入快照（即使等于页面默认也入，因它是范围维度）。"""
-    prov = _provider("metaso")
+    prov = _provider("metaso", options={
+        "某范围": {"type": "single", "list": ["全网", "文库"], "default": "全网",
+                   "maintained": ["全网"],
+                   "selector": "[class*='range-open']",
+                   "item_selector": "[class*='range-item']:has-text('{value}')"},
+    })
     from core.mcp import _default_options
     with patch("core.mcp.load_providers", return_value={"metaso": prov}):
         snap = _default_options("metaso")
-    assert snap == {"搜索范围": "全网"}, snap
+    assert snap == {"某范围": "全网"}, snap
 
 
 def test_snapshot_bad_default_returns_error() -> None:
