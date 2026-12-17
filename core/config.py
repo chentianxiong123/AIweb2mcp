@@ -47,8 +47,22 @@ class Provider:
     input_selector: str = ""
     pick_largest_input: bool = False
     open_new_chat: bool = True
-    new_chat_button_text: str = "新对话"
-    new_chat_shortcut: str = "Control+j"
+    # 新对话入口（2026-12-16 统一：原来三个平级字段 new_chat_button_text /
+    # new_chat_shortcut / new_chat_selector，现在一个结构化字段）
+    #   selector：CSS 定位（优先，最稳）
+    #   text：按钮文案包含匹配（次选）
+    #   shortcut：键盘快捷键（兜底，如 Control+j）
+    # 驱动按 selector → text → shortcut 依次尝试，全失败才报错。
+    new_chat: dict = field(default_factory=dict)
+
+    # -- 兼容属性：老的 3 个平级字段（2026-12-16 收进 new_chat 结构）--
+    @property
+    def new_chat_button_text(self) -> str:
+        return str(self.new_chat.get("text") or "")
+
+    @property
+    def new_chat_shortcut(self) -> str:
+        return str(self.new_chat.get("shortcut") or "")
     send_selector: str = ""
     message_list_selector: str = ""
     last_message_only: bool = False
@@ -106,28 +120,83 @@ class Provider:
     # 部分平台（如商汤）的 file input 是**点击后动态创建**的，探测时看不到，
     # 所以不能靠 input[type=file] 直接定位，必须走「真实点击上传框 → 接住 file chooser」。
     # 空 = 该平台未配上传能力（调 upload_file 会明确报 NOT_SUPPORTED）。
-    upload_box_selector: str = ""
+    # 上传框选择器已收进 upload 结构（box_selector，见下方兼容属性）。
     # 菜单两段式上传（千问式）：点触发器展开菜单 → 点对应项才挂出 input。
-    #upload_menu_selector=触发器，upload_menu_doc/image=菜单项选择器（含文本）；
-    # 三者任一为空该路径不启用。静态/直弹 chooser 两路优先于菜单路。
-    upload_menu_selector: str = ""
-    upload_menu_doc: str = ""
-    upload_menu_image: str = ""
-    # 平台上传性质（MCP 阶段拦截的唯一依据，缺省 = 未声明该能力）：
-    # - upload_doc_accept：文档口后缀白名单（小写带点）。空 = 文档直传不支持。
-    # - upload_image_accept：图片口后缀白名单。空 = 图片不支持。
-    # - upload_image_box_index：图片口在 upload_box_selector 命中集中的下标
+    # 触发器/菜单项选择器已收进 upload 结构（menu_selector/menu_doc/menu_image，
+    # 见下方兼容属性）；静态/直弹 chooser 两路优先于菜单路。
+    # 平台上传性质（2026-12-16 收进一个结构：原来 4 个平级字段
+    # upload_doc_accept / upload_image_accept / upload_image_box_index /
+    # upload_mixed_allowed → upload:{doc_accept, image_accept, image_box_index,
+    # mixed_allowed}，与 new_chat 同风格；单一真相源在 core/upload_policy.py）
+    # - doc_accept：文档口后缀白名单（小写带点）。空 = 文档直传不支持。
+    # - image_accept：图片口后缀白名单。空 = 图片不支持。
+    # - image_box_index：图片口在 upload_box_selector 命中集中的下标
     #   （商汤双入口 0=文档 1=图片）；None = 图片走静态 input 或与文档同口。
-    # - upload_mixed_allowed：文档+图片同轮混发是否允许（默认禁止，商汤实测串味）。
-    upload_doc_accept: tuple = ()
-    upload_image_accept: tuple = ()
-    upload_image_box_index: int | None = None
-    upload_mixed_allowed: bool = False
+    # - mixed_allowed：文档+图片同轮混发是否允许（默认禁止，商汤实测串味）。
+    upload: dict = field(default_factory=dict)
+
+    # -- 兼容属性：老的平级字段（2026-12-16 收进 upload 结构）--
+    @property
+    def upload_doc_accept(self) -> tuple:
+        return tuple(self.upload.get("doc_accept") or ())
+
+    @property
+    def upload_image_accept(self) -> tuple:
+        return tuple(self.upload.get("image_accept") or ())
+
+    @property
+    def upload_image_box_index(self) -> int | None:
+        idx = self.upload.get("image_box_index")
+        return None if idx is None else int(idx)
+
+    @property
+    def upload_mixed_allowed(self) -> bool:
+        return bool(self.upload.get("mixed_allowed", False))
+
+    # 菜单两段式上传（千问式）：点触发器展开菜单 → 点对应项才挂出 input。
+    @property
+    def upload_box_selector(self) -> str:
+        return str(self.upload.get("box_selector") or "")
+
+    @property
+    def upload_menu_selector(self) -> str:
+        return str(self.upload.get("menu_selector") or "")
+
+    @property
+    def upload_menu_doc(self) -> str:
+        return str(self.upload.get("menu_doc") or "")
+
+    @property
+    def upload_menu_image(self) -> str:
+        return str(self.upload.get("menu_image") or "")
 
     @classmethod
     def from_json(cls, key: str, data: dict) -> Provider:
         p = cls(key=key)
+        legacy_upload = {
+            "upload_doc_accept": "doc_accept",
+            "upload_image_accept": "image_accept",
+            "upload_image_box_index": "image_box_index",
+            "upload_mixed_allowed": "mixed_allowed",
+            "upload_menu_selector": "menu_selector",
+            "upload_menu_doc": "menu_doc",
+            "upload_menu_image": "menu_image",
+            "upload_box_selector": "box_selector",
+        }
+        legacy_new_chat = {
+            "new_chat_button_text": "text",
+            "new_chat_shortcut": "shortcut",
+            "new_chat_selector": "selector",
+        }
         for k, v in data.items():
+            if k in legacy_upload:
+                # 老字段（2026-12-16 收进 upload 结构）→ 折叠，不 setattr（property 无 setter）
+                p.upload.setdefault(legacy_upload[k], v)
+                continue
+            if k in legacy_new_chat:
+                # 老字段（2026-12-16 收进 new_chat 结构）→ 折叠
+                p.new_chat.setdefault(legacy_new_chat[k], v)
+                continue
             if hasattr(p, k) and k not in ("key",):
                 setattr(p, k, v)
         return p

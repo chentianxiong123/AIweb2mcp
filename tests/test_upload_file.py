@@ -26,11 +26,17 @@ def _provider(key: str = "sensetime", **over) -> object:
         "key": key,
         "name": "测试",
         "url": "https://x/",
-        "upload_box_selector": "[class*='uploadBox']",
+        "upload": {"box_selector": "[class*='uploadBox']"},
     }
     p = Provider.from_json(key, raw)
+    # 覆盖：upload 子键进 upload 结构，其余直接 setattr
     for k, v in over.items():
-        setattr(p, k, v)
+        if k == "upload_box_selector":
+            p.upload["box_selector"] = v
+        elif k.startswith("upload_"):
+            p.upload[k[len("upload_") :]] = v
+        else:
+            setattr(p, k, v)
     return p
 
 

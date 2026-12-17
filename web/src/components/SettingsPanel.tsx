@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Upload, Save, Monitor, Database, Globe, Bell, Server, KeyRound, SlidersHorizontal } from 'lucide-react'
+import { Download, Upload, Save, Monitor, Database, Globe, Bell, Server, KeyRound, SlidersHorizontal, Gauge } from 'lucide-react'
 import { api, type Settings, getPassword, setPasswordLocal } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { applyAppearance } from '@/lib/appearance'
@@ -191,10 +191,37 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 ))}
               </div>
             </div>
+            <div className="mt-3 rounded-md border p-3">
+              <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <Gauge className="h-4 w-4" /> {t('settings.pacing')}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                {([
+                  ['archive_page_delay_ms', t('settings.archiveDelay'), 100],
+                  ['api_request_delay_ms', t('settings.apiDelay'), 100],
+                  ['typing_max_len', t('settings.typingMaxLen'), 1],
+                  ['typing_delay_min_ms', t('settings.typingDelayMin'), 5],
+                  ['typing_delay_max_ms', t('settings.typingDelayMax'), 5],
+                ] as const).map(([k, label, step]) => (
+                  <label key={k} className="flex items-center gap-2 text-sm">
+                    {label}
+                    <Input type="number" className="h-8 w-28" min={0} step={step}
+                      value={num(s[k] as number | undefined, 0)}
+                      onChange={(e) => setS({ ...s, [k]: Number(e.target.value) } as Settings)} />
+                  </label>
+                ))}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">{t('settings.pacingHint')}</p>
+            </div>
             <div className="mt-3 flex justify-end">
               <Button variant="outline" onClick={() => save({
                 min_interval: s.min_interval, max_interval: s.max_interval,
                 timeout: s.timeout, max_log: s.max_log, notify_flags: s.notify_flags,
+                archive_page_delay_ms: s.archive_page_delay_ms,
+                api_request_delay_ms: s.api_request_delay_ms,
+                typing_max_len: s.typing_max_len,
+                typing_delay_min_ms: s.typing_delay_min_ms,
+                typing_delay_max_ms: s.typing_delay_max_ms,
               })}>{t('common.save')}</Button>
             </div>
           </>}

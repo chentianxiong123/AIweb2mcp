@@ -9,6 +9,8 @@ from core import ask
 from core.config import (
     _save_settings,
     _settings,
+    get_api_request_delay,
+    get_archive_delay,
     get_browser,
     get_cdp_url,
     get_headless,
@@ -25,6 +27,9 @@ from core.config import (
     get_port,
     get_theme,
     get_timeout,
+    get_typing,
+    set_api_request_delay,
+    set_archive_delay,
     set_browser,
     set_cdp_url,
     set_headless,
@@ -39,6 +44,7 @@ from core.config import (
     set_password,
     set_theme,
     set_timeout,
+    set_typing,
 )
 from core.scheduler import scheduler
 
@@ -68,6 +74,12 @@ class SettingsReq(BaseModel):
     mcp_auth: str | None = None
     ip_whitelist: str | None = None
     headless: bool | None = None
+    # 运行节奏（2026-12-16 补：这些旋钮之前只能改 JSON，前端配不了）
+    archive_page_delay_ms: int | None = None
+    api_request_delay_ms: int | None = None
+    typing_max_len: int | None = None
+    typing_delay_min_ms: int | None = None
+    typing_delay_max_ms: int | None = None
 
 
 @router.get("/api/browser")
@@ -84,6 +96,7 @@ def api_set_browser(req: BrowserReq) -> dict:
 @router.get("/api/settings")
 def api_settings() -> dict:
     lo, hi = get_interval()
+    typing_max_len, typing_min, typing_max = get_typing()
     return {
         "mode": get_mode(),
         "browser": get_browser(),
@@ -102,6 +115,12 @@ def api_settings() -> dict:
         "password_set": bool(get_password()),  # 不回传明文，只回传是否已设置
         "mcp_auth": get_mcp_auth(),
         "ip_whitelist": ",".join(get_ip_whitelist()),
+        # 运行节奏（2026-12-16 补：之前只能改 JSON）
+        "archive_page_delay_ms": get_archive_delay(),
+        "api_request_delay_ms": get_api_request_delay(),
+        "typing_max_len": typing_max_len,
+        "typing_delay_min_ms": typing_min,
+        "typing_delay_max_ms": typing_max,
     }
 
 
@@ -141,6 +160,22 @@ def api_set_settings(req: SettingsReq) -> dict:
         set_mcp_auth(req.mcp_auth)
     if req.ip_whitelist is not None:
         set_ip_whitelist(req.ip_whitelist)
+    # 运行节奏（归档限速 + 打字节奏）
+    if req.archive_page_delay_ms is not None:
+        set_archive_delay(req.archive_page_delay_ms)
+    if req.api_request_delay_ms is not None:
+        set_api_request_delay(req.api_request_delay_ms)
+    if (
+        req.typing_max_len is not None
+        or req.typing_delay_min_ms is not None
+        or req.typing_delay_max_ms is not None
+    ):
+        cur_max_len, cur_min, cur_max = get_typing()
+        set_typing(
+            cur_max_len if req.typing_max_len is None else req.typing_max_len,
+            cur_min if req.typing_delay_min_ms is None else req.typing_delay_min_ms,
+            cur_max if req.typing_delay_max_ms is None else req.typing_delay_max_ms,
+        )
     return api_settings()
 
 

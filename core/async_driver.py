@@ -350,25 +350,43 @@ class AsyncWebDriver:
     async def new_chat(self) -> None:
         if not self.p.open_new_chat:
             return
+        cfg = self.p.new_chat or {}
+        # ① CSS 定位（最稳）——以前只有 qwen_intl 配了 new_chat_selector，
+        #    但代码根本不读它（死字段）→ qwen_intl 只能靠空文案/快捷键。
+        sel = str(cfg.get("selector") or "")
+        if sel:
+            try:
+                loc = self.page.locator(sel).first
+                if await loc.count() > 0 and await loc.is_visible():
+                    await self._human_click(loc)
+                    await self._wait_input_ready()
+                    return
+            except Exception:
+                pass
+        # ② 按钮文案包含匹配（商汤等按钮带图标/空格，exact=True 匹配不到）
+        text = str(cfg.get("text") or "")
+        if text:
+            try:
+                btn = self.page.get_by_text(text, exact=False).first
+                if await btn.count() > 0:
+                    await self._human_click(btn)
+                    await self._wait_input_ready()
+                    return
+            except Exception:
+                pass
+        # ③ 键盘快捷键兜底（macOS 的 Command 在 Playwright 里是 Meta）
+        shortcut = str(cfg.get("shortcut") or "")
+        if not shortcut:
+            raise SelectorError(
+                f"平台 {self.p.key} 新对话入口未配置（new_chat.selector/text/shortcut 全空）"
+            )
         try:
-            # 商汤等平台按钮带图标/空格，exact=True 匹配不到（→ fallback 到空 shortcut，
-            #   新对话没开、读到旧回答）。改包含匹配，命中「发起新对话」即可。
-            btn = self.page.get_by_text(self.p.new_chat_button_text, exact=False).first
-            if await btn.count() > 0:
-                await self._human_click(btn)
-                await self._wait_input_ready()
-                return
-        except Exception:
-            pass
-        try:
-            # macOS 的 Command 键在 Playwright 里是 Meta；配置里统一写 Control
-            shortcut = self.p.new_chat_shortcut
             if IS_MACOS and shortcut.startswith("Control+"):
                 shortcut = "Meta+" + shortcut[len("Control+") :]
             await self.page.keyboard.press(shortcut)
             await self._wait_input_ready()
-        except Exception:
-            pass
+        except Exception as exc:
+            raise SelectorError(f"平台 {self.p.key} 新对话失败（shortcut={shortcut!r}）") from exc
 
     async def _wait_input_ready(self) -> None:
         """新对话页就绪的**事件驱动**等待：等聊天输入框重新可见可输入。
@@ -470,7 +488,31 @@ class AsyncWebDriver:
                 await cdp.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": tx, "y": ty})
             except Exception:
                 pass
-            await box.click()
+            try:
+                await box.click(timeout=8000)
+            except Exception:
+                # Playwright actionability 卡住（实测 doubao：侧边栏祖先
+                # div[aria-disabled="true"] → Playwright 判整棵子树 disabled，
+                # box.click() 无限等 → 30s 超时）。拟人轨迹已经走到目标坐标，
+                # 这里用 CDP 在**同一坐标**派发真实鼠标按下/抬起（不瞬移）。
+                try:
+                    await box.scroll_into_view_if_needed(timeout=3000)
+                    bb = await box.bounding_box()
+                    if bb:
+                        tx = bb["x"] + bb["width"] / 2
+                        ty = bb["y"] + bb["height"] / 2
+                        cdp = await self.page.context.new_cdp_session(self.page)
+                        await cdp.send(
+                            "Input.dispatchMouseEvent",
+                            {"type": "mousePressed", "x": tx, "y": ty, "button": "left", "clickCount": 1},
+                        )
+                        await asyncio.sleep(random.uniform(0.03, 0.08))
+                        await cdp.send(
+                            "Input.dispatchMouseEvent",
+                            {"type": "mouseReleased", "x": tx, "y": ty, "button": "left", "clickCount": 1},
+                        )
+                except Exception:
+                    pass
 
     async def set_model(self, model: str | None) -> None:
         """切换平台模型/模式（秘塔：简洁/深入；无配置则跳过）。"""

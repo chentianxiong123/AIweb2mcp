@@ -27,6 +27,12 @@ export interface Settings {
   password?: string
   mcp_auth?: string
   ip_whitelist?: string
+  // 运行节奏（2026-12-16 补：之前只能改 JSON）
+  archive_page_delay_ms?: number
+  api_request_delay_ms?: number
+  typing_max_len?: number
+  typing_delay_min_ms?: number
+  typing_delay_max_ms?: number
 }
 
 export interface BrowserInfo {
