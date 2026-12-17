@@ -15,6 +15,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from core.profile_cleanup import maybe_clean
+
 # 窗口与视口的唯一定义：与本机屏幕（1280x720, avail 676）对齐，
 # 避开历史实测的 inner>outer 错位（1422x800 vs 1256x533）。
 WINDOW_SIZE = "1280,720"
@@ -28,6 +32,11 @@ BROWSER_ARGS = [
     "--no-default-browser-check",
     f"--window-size={WINDOW_SIZE}",
     "--start-maximized",
+    # 限制 HTTP 资源缓存上限（默认无上限 → profile 一路涨到几百 M）。
+    # 单位是 **KB**（Chromium 约定）：64MB 对聊天类站点足够，
+    # 只影响磁盘缓存、不影响登录态；网站读不到启动参数（仅 chrome://version 可见），
+    # 对反检测零影响。
+    "--disk-cache-size=65536",
 ]
 
 
@@ -43,6 +52,10 @@ def persistent_context_kwargs(
     调用方只许传场景差异（目录/channel/headless/确有必要的额外参数），
     窗口尺寸、viewport、基础 args 全部由本工厂统一给出。
     """
+    # profile 缓存兜底：所有 persistent 启动都经这里（browser/hub/archive/login），
+    # 启动前若缓存超阈值则自动清一次（白名单 + 运行中拒绝，失败不抛）。
+    # CDP 模式不走这里（连的是用户真浏览器，不动它的 profile）。
+    maybe_clean(Path(user_data_dir))
     return {
         "user_data_dir": user_data_dir,
         "channel": channel,

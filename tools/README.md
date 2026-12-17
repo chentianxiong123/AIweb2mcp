@@ -19,6 +19,8 @@
 | `del_archive_one.py` | 删**本地归档**单条记录（按 session_id/cid） | 见脚本头注释 |
 | `del_archive_all.py` | 清空**本地归档**（data/archive 下会话记录） | 见脚本头注释 |
 | `make_bare_profile.sh` | 造一个干净的裸 Chrome profile（登录态重置前用） | `bash tools/make_bare_profile.sh <platform>` |
+| `clean_profile_cache.py` | **清 Chrome profile 缓存**（限膨胀，不碰登录态；白名单+运行中拒绝） | 无参=干跑 / `--apply` 真删 / `--apply --include-history` 连历史 / `--json` |
+| `aiweb2mcpctl.py` | **运维控制 CLI**（doctor/status/platforms/config/archive） | `doctor`（部署自检）等子命令，见文件头 docstring |
 | `start_cdp_browser.sh` | 起一个 CDP 调试浏览器（手动接管/探活） | 见脚本头注释 |
 
 ## 边界
