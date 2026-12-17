@@ -102,3 +102,6 @@ markers = [
 ]
 addopts = "-m \"not browser and not mock\""
 testpaths = ["tests"]
+# 让测试能 import 项目根（core/ 等），裸 `pytest` 与 `python -m pytest` 行为一致。
+# 否则 CI（裸 pytest）报 ModuleNotFoundError: No module named 'core'。
+pythonpath = ["."]
