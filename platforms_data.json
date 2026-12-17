@@ -32,7 +32,12 @@
     "专家"
    ],
    "default": "快速",
-   "selector": "button:has-text('{model}')"
+   "maintained": [
+    "快速",
+    "专家"
+   ],
+   "selector": "[data-testid=\"chat_input_action_model\"]",
+   "item_selector": "[role=\"menuitem\"]"
   },
   "upload_box_selector": "input[type=\"file\"]",
   "upload_doc_accept": [
@@ -245,7 +250,11 @@
     "进阶"
    ],
    "default": "快速",
-   "selector": ".current-model:has-text('{model}')"
+   "maintained": [
+    "快速",
+    "进阶"
+   ],
+   "selector": ".current-model span:has-text('{model}')"
   },
   "thinking_selector": "[class*=\"thinking-container\"]",
   "user_message_selector": "[class*=\"user-content__text\"]",
@@ -364,9 +373,11 @@
    ],
    "default": "Qwen-快速",
    "maintained": [
-    "Qwen-快速"
+    "Qwen-快速",
+    "Qwen3.7-Max"
    ],
-   "selector": "div.truncate:has-text('{model}')"
+   "selector": "div[class~=\"hover:bg-tag\"]:has(> div.text-primary)",
+   "item_selector": "div.truncate.text-14"
   },
   "upload_menu_selector": "[aria-label=\"添加附件\"]",
   "upload_menu_doc": "text=上传文档",
@@ -375,6 +386,23 @@
  "zhipu": {
   "name": "智谱清言",
   "url": "https://original.chatglm.cn/",
+  "models": {
+   "list": [
+    "GLM-5.4",
+    "GLM-5.3",
+    "GLM-5.3-Flash",
+    "极致"
+   ],
+   "default": "GLM-5.3-Flash",
+   "maintained": [
+    "GLM-5.4",
+    "GLM-5.3",
+    "GLM-5.3-Flash",
+    "极致"
+   ],
+   "selector": "span.think-label",
+   "item_selector": "span.item-name"
+  },
   "input_selector": "textarea",
   "pick_largest_input": true,
   "open_new_chat": true,
@@ -404,6 +432,21 @@
  "yuanbao": {
   "name": "腾讯元宝",
   "url": "https://yuanbao.tencent.com/",
+  "models": {
+   "list": [
+    "快速回答",
+    "深度思考",
+    "专家模式"
+   ],
+   "default": "快速回答",
+   "maintained": [
+    "快速回答",
+    "深度思考",
+    "专家模式"
+   ],
+   "selector": "button[data-thinking-mode-switcher-trigger=\"true\"]",
+   "item_selector": "button.min-h-\\[54px\\]"
+  },
   "input_selector": "[contenteditable=\"true\"]",
   "pick_largest_input": true,
   "open_new_chat": true,
@@ -649,10 +692,16 @@
   "upload_mixed_allowed": false,
   "models": {
    "list": [
-    "对话"
+    "对话",
+    "任务"
    ],
    "default": "对话",
-   "selector": ".ci-input-mode-item:has-text('{model}')"
+   "maintained": [
+    "对话",
+    "任务"
+   ],
+   "selector": "button.ci-input-mode-button",
+   "item_selector": "button.ci-input-mode-item"
   }
  },
  "qwen_intl": {

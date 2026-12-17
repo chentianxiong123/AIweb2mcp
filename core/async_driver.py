@@ -489,18 +489,31 @@ class AsyncWebDriver:
             cur = self.page.locator(MODEL_TEXT).first
             if await cur.count() > 0 and model in (await cur.inner_text()):
                 return
-            drop = self.page.locator(selector).first
-            if await drop.count() == 0:
-                raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {selector!r}")
-            # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
-            async with _input_guard():
-                await self._human_click(drop)
-                await _settle(self.page, 400)
-                item = self.page.locator(f"{item_sel}:has-text('{model}')").first
-                if await item.count() == 0:
-                    raise SelectorError(f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}")
-                await self._human_click(item)
-                await _settle(self.page, 600)
+            item = self.page.locator(f"{item_sel}:has-text('{model}')").first
+            if await item.count() == 0:
+                # 下拉是开关式（点一次开、再点关）——先看项在不在，不在才点开
+                # （盲点会把已开的下拉关掉 → 假报“未找到模型项”）
+                drop = self.page.locator(selector).first
+                if await drop.count() == 0:
+                    raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {selector!r}")
+                # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
+                async with _input_guard():
+                    await self._human_click(drop)
+                    await _settle(self.page, 400)
+                    # 事件驱动等模型项出现（渲染有动画）
+                    try:
+                        await item.wait_for(state="attached", timeout=8000)
+                    except Exception as exc:
+                        raise SelectorError(
+                            f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}"
+                        ) from exc
+                    await self._human_click(item)
+                    await _settle(self.page, 600)
+            else:
+                # 下拉已开且项在——直接选
+                async with _input_guard():
+                    await self._human_click(item)
+                    await _settle(self.page, 600)
             return
         # 事件驱动等模型选择器出现（页面渲染），不再立即 count 猜（会误判）
         try:
