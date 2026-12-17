@@ -2,6 +2,9 @@
 
 > 把网页版大模型接成 MCP 工具：**web 大模型主导写代码，本地小模型当执行者**（经 skill 激活式支配循环）。
 
+> 📄 一页简介（是什么/为什么/怎么用/边界）→ [docs/intro.md](docs/intro.md)
+> 📚 全部文档索引（按任务查）→ [docs/README.md](docs/README.md)
+
 ## 为什么存在（项目定位）
 
 网页版 LLM（豆包 / DeepSeek / Kimi / 通义 / 智谱 / 元宝 / 秘塔 / 商汤）不提供 API，
@@ -35,7 +38,7 @@
 |---|---|---|
 | v1 | DeepSeek/Qwen 网页端 → OpenAI API 代理 | 🪦 归档（见 LEGACY.md） |
 | v2 | 同一项目改为 MCP Server | 🪦 归档 |
-| **v3（当前，tag v9）** | 原创核心 + 管理台 + MCP 工具 + 归档 schema v1 | 🟢 主线 |
+| **v3（当前）** | 原创核心 + 管理台 + MCP 三工具 + 归档 schema v1 | 🟢 主线（最新 tag: v9；此后持续演进，详见 git log） |
 
 ## 平台支持（10 家，全部实测）
 
@@ -138,8 +141,25 @@ cd web && npm install && npm run build && cd ..
 **本项目维护规范**：`skills/maintaining-aiweb2mcp/SKILL.md`——红线、契约入口、
 平台适配流程、归档红线、配置纪律、验真清单、常见坑速查（**给 AI/人接手时先读这个**）。
 
-控制面板可调：浏览器类型、persistent/cdp、CDP 地址、提问间隔、**超时**、
-无头模式、平台启停、模型/选型配置（default / maintained，未勾选=禁用项）、登录态。
+### 登录态怎么办（新手最卡的一步）
+
+本项目**用你自己的账号**，不提供任何账号：
+
+1. 管理台（http://127.0.0.1:8789/overview）里点某个平台的 **「登录」**
+   → 弹出**系统 Chrome** 窗口（不是你平时那个浏览器）→ 扫码/输密码登录 → **关掉窗口**
+   → 登录态落盘到本机 `data/`（profile + cookie），**之后不用再登**
+2. 点「检测」确认该平台变成「已登录」
+3. 登录态是**你自己的机器上的私有数据**（`data/` 已 gitignore），别提交、别外传
+
+> 换平台/换账号要重新登；Cookie 保险箱（管理台登录态弹窗）可存**多账号快照**并一键切换。
+
+### 管理台能调什么
+
+浏览器类型、persistent/cdp、CDP 地址、提问间隔、**超时**、无头模式、平台启停、
+**档位/选型**（default / maintained，未勾选 = 禁用项）、**运行节奏**（归档限速、API 限速、打字节奏）、
+通知、日志保留、访问密码/MCP 鉴权、主题语言。
+（模型/选型语义见 [平台模型范式](docs/platform-models-paradigm.md)，
+配置分层见 [配置简化决策](docs/config-simplification-decision.md)。）
 
 > ⚠️ **不建议 Docker 部署**：容器里 Xvfb 无真 GPU（WebGL=SwiftShader 暴露自动化指纹）、
 > 登录窗口看不见要额外 VNC/X11 转发、通知发不出来。仓库里的
@@ -198,4 +218,5 @@ mock 网站模拟多轮对话、思考区、来源抽屉、验证码变体——
 
 ## 版本历史
 
-详见 `git log`（tag v3 → v9）。设计决策沉淀在 `docs/`，每个"为什么"都有记录。
+详见 `git log`（tag v3 → v9，其后持续演进）。设计决策沉淀在 `docs/`（索引见
+[docs/README.md](docs/README.md)），每个"为什么"都有记录。
