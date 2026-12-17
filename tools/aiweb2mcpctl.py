@@ -123,7 +123,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if st == 200:
         bst, bbody = http_json(args.base, "/api/browser/status")
         running = isinstance(bbody, dict) and bbody.get("running")
-        add("browser", bool(running), "运行中" if running else "未启动（归档时必须停）")
+        # 浏览器**未启动不是部署失败**（只是当前状态；归档时它反而必须停）
+        add("browser", True, "运行中" if running else "未启动（归档时必须停，属正常状态）")
         logged = [p["key"] for p in body if isinstance(p, dict) and p.get("logged_in")] \
             if isinstance(body, list) else []
         who = "、".join(logged) if logged else "（无）"
