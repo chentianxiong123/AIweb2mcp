@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -735,3 +736,33 @@ def profile_dir() -> Path:
     """
     name = get_browser()
     return PROFILES_DIR / ("chromium" if name == "chromium" else name)
+
+
+def cache_dir() -> Path:
+    """独立缓存目录（--disk-cache-dir 的目标）。
+
+    **为什么独立**（2026-12-17 实测）：Chrome 的 HTTP Cache + Code Cache 默认写在
+    profile 里且无上限 → 实测涨到 451M（259M+192M）。而它们与登录态无关，
+    删了又长（刷盘）且频繁删有损坏风险。用官方参数 --disk-cache-dir 把它们
+    **物理移出登录态 profile**——不是删，是让它们写不到 profile。
+
+    选目录：
+    - **tmpfs（/dev/shm）优先**：写内存不写磁盘（真正避免磁盘刷盘），重启自清；
+      检测不可用（容器/无 /dev/shm）自动回退磁盘。
+    - **磁盘回退**：data/profiles/cache/（gitignored，不污染登录态 profile）。
+    - 环境变量 AIWEB2MCP_CACHE_DIR 可强制覆盖（如指向另一块盘）。
+    """
+    override = os.environ.get("AIWEB2MCP_CACHE_DIR") or ""
+    if override:
+        return Path(override).expanduser()
+    shm = Path("/dev/shm")
+    try:
+        if shm.is_dir() and os.access(shm, os.W_OK):
+            st = os.statvfs(shm)
+            total = st.f_blocks * st.f_frsize
+            # tmpfs 至少 1G 才用（聊天站缓存几十~几百 M，留足余量）
+            if total >= 1024 * 1024 * 1024:
+                return shm / "aiweb2mcp-cache"
+    except OSError:
+        pass
+    return PROFILES_DIR / "cache"

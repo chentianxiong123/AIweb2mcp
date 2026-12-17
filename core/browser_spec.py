@@ -15,9 +15,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from core.profile_cleanup import maybe_clean
+from core.config import cache_dir
 
 # 窗口与视口的唯一定义：与本机屏幕（1280x720, avail 676）对齐，
 # 避开历史实测的 inner>outer 错位（1422x800 vs 1256x533）。
@@ -52,14 +50,14 @@ def persistent_context_kwargs(
     调用方只许传场景差异（目录/channel/headless/确有必要的额外参数），
     窗口尺寸、viewport、基础 args 全部由本工厂统一给出。
     """
-    # profile 缓存兜底：所有 persistent 启动都经这里（browser/hub/archive/login），
-    # 启动前若缓存超阈值则自动清一次（白名单 + 运行中拒绝，失败不抛）。
-    # CDP 模式不走这里（连的是用户真浏览器，不动它的 profile）。
-    maybe_clean(Path(user_data_dir))
+    # 独立缓存目录：HTTP Cache + Code Cache 物理移出登录态 profile（--disk-cache-dir）。
+    # 官方参数，纯配置；缓存写到这里（默认 tmpfs，重启自清；fallback 磁盘 gitignored）。
+    # 这不是删缓存——是让缓存**根本写不到 profile**（实测：Default/Cache、Code Cache 均归 0）。
+    # CDP 模式不走这里（连的是用户真浏览器，不动其 profile）。
     return {
         "user_data_dir": user_data_dir,
         "channel": channel,
         "headless": headless,
         "viewport": dict(VIEWPORT),
-        "args": [*BROWSER_ARGS, *extra_args],
+        "args": [*BROWSER_ARGS, f"--disk-cache-dir={cache_dir()}", *extra_args],
     }
