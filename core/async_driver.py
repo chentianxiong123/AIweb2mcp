@@ -490,30 +490,35 @@ class AsyncWebDriver:
             if await cur.count() > 0 and model in (await cur.inner_text()):
                 return
             item = self.page.locator(f"{item_sel}:has-text('{model}')").first
-            if await item.count() == 0:
-                # 下拉是开关式（点一次开、再点关）——先看项在不在，不在才点开
-                # （盲点会把已开的下拉关掉 → 假报“未找到模型项”）
-                drop = self.page.locator(selector).first
-                if await drop.count() == 0:
-                    raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {selector!r}")
-                # 点开 → 选模型项，连续点击不能被别的平台的点击插断（坐标覆盖）
-                async with _input_guard():
-                    await self._human_click(drop)
-                    await _settle(self.page, 400)
-                    # 事件驱动等模型项出现（渲染有动画）
-                    try:
-                        await item.wait_for(state="attached", timeout=8000)
-                    except Exception as exc:
-                        raise SelectorError(
-                            f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}"
-                        ) from exc
-                    await self._human_click(item)
-                    await _settle(self.page, 600)
-            else:
-                # 下拉已开且项在——直接选
+            # 注意：locator.count() **把隐藏元素也算命中**——必须查 is_visible()
+            if await item.count() > 0 and await item.is_visible():
+                # 下拉已开且目标项可见 → 直接选
                 async with _input_guard():
                     await self._human_click(item)
                     await _settle(self.page, 600)
+                return
+            # 下拉已开但看不到目标项 → 目标档不在列表里（别乱点开关）
+            first_item = self.page.locator(item_sel).first
+            if await first_item.count() > 0 and await first_item.is_visible():
+                raise SelectorError(
+                    f"平台 {self.p.key} 模型下拉已开，但列表里没有「{model}」: {item_sel!r}"
+                )
+            # 下拉关着 → 点开（开关式：点一次开、再点关）
+            drop = self.page.locator(selector).first
+            if await drop.count() == 0:
+                raise SelectorError(f"平台 {self.p.key} 模型下拉未出现: {selector!r}")
+            async with _input_guard():
+                await self._human_click(drop)
+                await _settle(self.page, 400)
+                # 事件驱动等目标项**可见**（渲染有动画）
+                try:
+                    await item.wait_for(state="visible", timeout=8000)
+                except Exception as exc:
+                    raise SelectorError(
+                        f"平台 {self.p.key} 未找到模型项「{model}」: {item_sel!r}"
+                    ) from exc
+                await self._human_click(item)
+                await _settle(self.page, 600)
             return
         # 事件驱动等模型选择器出现（页面渲染），不再立即 count 猜（会误判）
         try:
