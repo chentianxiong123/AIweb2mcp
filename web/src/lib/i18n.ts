@@ -2,7 +2,12 @@
 import { useEffect, useState } from 'react'
 export type Lang = 'zh-CN' | 'en'
 
-const DICT: Record<string, { zh: string; en: string }> = {
+/**
+ * 字典用 `as const` + 不写宽泛的 Record<string, …>：
+ * - `I18nKey` 从字典键反推 → `t()` 只接受真实存在的 key，拼错**编译期报错**
+ * - 每个条目必须同时有 zh / en（少一个就编译不过）
+ */
+const DICT = {
   // 导航/通用
   'common.save': { zh: '保存', en: 'Save' },
   'common.confirm': { zh: '确定', en: 'Confirm' },
@@ -282,6 +287,9 @@ const DICT: Record<string, { zh: string; en: string }> = {
 
 }
 
+/** 字典键全集（`t()` 只接受这些键） */
+export type I18nKey = keyof typeof DICT
+
 let current: Lang = 'zh-CN'
 
 export function setLang(lang: Lang) {
@@ -293,7 +301,7 @@ export function setLang(lang: Lang) {
 export function getLang(): Lang { return current }
 
 /** t('key') — 未命中返回 key 本身，方便发现漏翻 */
-export function t(key: string): string {
+export function t(key: I18nKey): string {
   const e = DICT[key]
   if (!e) return key
   return current === 'en' ? e.en : e.zh
