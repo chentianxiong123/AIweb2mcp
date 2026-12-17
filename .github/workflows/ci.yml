@@ -9,10 +9,9 @@ name: CI
 #   （消耗额度 + 可能触发风控 + 需要人工登录态）。
 
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [master]
+  # ⚠️ 自动 CI 已按用户要求关闭：不再 push/pull_request 自动触发。
+  # 需要时手动跑：gh workflow run ci.yml 或 Actions 页面点 Run workflow。
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
