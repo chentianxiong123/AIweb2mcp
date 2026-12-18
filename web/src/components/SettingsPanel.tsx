@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Download, Upload, Save, Monitor, Database, Globe, Bell, Server, KeyRound, SlidersHorizontal, Gauge } from 'lucide-react'
+import { Download, Upload, Save, Monitor, Database, Globe, Bell, Server, KeyRound, SlidersHorizontal, Gauge, HardDrive } from 'lucide-react'
 import { api, type Settings, getPassword, setPasswordLocal } from '@/lib/api'
 import { t } from '@/lib/i18n'
 import { applyAppearance } from '@/lib/appearance'
@@ -213,6 +213,44 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
               </div>
               <p className="mt-2 text-xs text-muted-foreground">{t('settings.pacingHint')}</p>
             </div>
+
+            <div className="mt-3 rounded-md border p-3">
+              <div className="mb-2 flex items-center gap-2 text-sm font-medium">
+                <HardDrive className="h-4 w-4" /> {t('settings.cache')}
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="flex items-center gap-2 text-sm">
+                  {t('settings.cacheSize')}
+                  <Input type="number" className="h-8 w-28" min={0} step={1}
+                    value={num(s.disk_cache_size_mb, 64)}
+                    onChange={(e) => setS({ ...s, disk_cache_size_mb: Number(e.target.value) } as Settings)} />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  {t('settings.cacheDir')}
+                  <Select
+                    value={s.cache_dir_mode || 'auto'}
+                    onChange={(e) => setS({ ...s, cache_dir_mode: e.target.value as Settings['cache_dir_mode'] } as Settings)}>
+                    <option value="auto">{t('settings.cacheDirAuto')}</option>
+                    <option value="tmpfs">{t('settings.cacheDirTmpfs')}</option>
+                    <option value="disk">{t('settings.cacheDirDisk')}</option>
+                    <option value="custom">{t('settings.cacheDirCustom')}</option>
+                  </Select>
+                </label>
+                {s.cache_dir_mode === 'custom' && (
+                  <label className="flex items-center gap-2 text-sm">
+                    {t('settings.cacheDirPath')}
+                    <Input className="h-8 flex-1" placeholder="/path/to/cache"
+                      value={s.cache_dir_custom || ''}
+                      onChange={(e) => setS({ ...s, cache_dir_custom: e.target.value } as Settings)} />
+                  </label>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {t('settings.cacheHint')}
+                {s.cache_dir_effective ? `  ${t('settings.cacheEffective')}: ${s.cache_dir_effective}` : ''}
+              </p>
+            </div>
+
             <div className="mt-3 flex justify-end">
               <Button variant="outline" onClick={() => save({
                 min_interval: s.min_interval, max_interval: s.max_interval,
@@ -222,6 +260,9 @@ export default function SettingsPanel({ refresh }: { refresh: () => void }) {
                 typing_max_len: s.typing_max_len,
                 typing_delay_min_ms: s.typing_delay_min_ms,
                 typing_delay_max_ms: s.typing_delay_max_ms,
+                disk_cache_size_mb: s.disk_cache_size_mb,
+                cache_dir_mode: s.cache_dir_mode,
+                cache_dir_custom: s.cache_dir_custom,
               })}>{t('common.save')}</Button>
             </div>
           </>}

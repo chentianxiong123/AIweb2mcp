@@ -738,31 +738,74 @@ def profile_dir() -> Path:
     return PROFILES_DIR / ("chromium" if name == "chromium" else name)
 
 
+def _tmpfs_ok(min_mb: int = 1024) -> bool:
+    """/dev/shm 是可用且够大的 tmpfs？"""
+    try:
+        shm = Path("/dev/shm")
+        if not (shm.is_dir() and os.access(shm, os.W_OK)):
+            return False
+        st = os.statvfs(shm)
+        return st.f_blocks * st.f_frsize >= min_mb * 1024 * 1024
+    except OSError:
+        return False
+
+
 def cache_dir() -> Path:
-    """独立缓存目录（--disk-cache-dir 的目标）。
+    """独立缓存目录（--disk-cache-dir 的目标）。**后台可配，非黑盒**。
 
     **为什么独立**（2026-12-17 实测）：Chrome 的 HTTP Cache + Code Cache 默认写在
-    profile 里且无上限 → 实测涨到 451M（259M+192M）。而它们与登录态无关，
-    删了又长（刷盘）且频繁删有损坏风险。用官方参数 --disk-cache-dir 把它们
-    **物理移出登录态 profile**——不是删，是让它们写不到 profile。
+    profile 里且无上限 → 实测涨到 451M（259M+192M）。用官方参数 --disk-cache-dir
+    把它们**物理移出登录态 profile**——不是删，是让它们写不到 profile。
 
-    选目录：
-    - **tmpfs（/dev/shm）优先**：写内存不写磁盘（真正避免磁盘刷盘），重启自清；
-      检测不可用（容器/无 /dev/shm）自动回退磁盘。
-    - **磁盘回退**：data/profiles/cache/（gitignored，不污染登录态 profile）。
-    - 环境变量 AIWEB2MCP_CACHE_DIR 可强制覆盖（如指向另一块盘）。
+    位置由 Settings.cache_dir_mode 决定（管理台可改）：
+    - auto   ：tmpfs(/dev/shm)可用就用（写内存不写磁盘、重启自清），否则磁盘
+    - tmpfs  ：强制 /dev/shm（不可用则报错，不静默回退）
+    - disk   ：data/profiles/cache/（gitignored，不污染登录态 profile）
+    - custom ：cache_dir_custom 绝对路径（环境变量 AIWEB2MCP_CACHE_DIR 仍优先）
     """
     override = os.environ.get("AIWEB2MCP_CACHE_DIR") or ""
     if override:
         return Path(override).expanduser()
-    shm = Path("/dev/shm")
-    try:
-        if shm.is_dir() and os.access(shm, os.W_OK):
-            st = os.statvfs(shm)
-            total = st.f_blocks * st.f_frsize
-            # tmpfs 至少 1G 才用（聊天站缓存几十~几百 M，留足余量）
-            if total >= 1024 * 1024 * 1024:
-                return shm / "aiweb2mcp-cache"
-    except OSError:
-        pass
+    mode = _settings().get("cache_dir_mode", "auto")
+    if mode == "tmpfs":
+        if not _tmpfs_ok():
+            raise RuntimeError("cache_dir_mode=tmpfs 但 /dev/shm 不可用或 <1G——请改用 auto/disk/custom")
+        return Path("/dev/shm") / "aiweb2mcp-cache"
+    if mode == "custom":
+        custom = str(_settings().get("cache_dir_custom", "") or "")
+        if not custom:
+            raise RuntimeError("cache_dir_mode=custom 但 cache_dir_custom 为空——请填绝对路径或改用 auto")
+        return Path(custom).expanduser()
+    if mode == "disk":
+        return PROFILES_DIR / "cache"
+    # auto：tmpfs 优先，否则磁盘
+    if _tmpfs_ok():
+        return Path("/dev/shm") / "aiweb2mcp-cache"
     return PROFILES_DIR / "cache"
+
+
+def get_disk_cache_size_mb() -> int:
+    """--disk-cache-size 上限（MB）。0=不限制。默认 64。"""
+    return max(0, int(_settings().get("disk_cache_size_mb", 64)))
+
+
+def set_disk_cache_size_mb(mb: int) -> None:
+    _update(disk_cache_size_mb=int(max(0, mb)))
+
+
+def get_cache_dir_mode() -> str:
+    return str(_settings().get("cache_dir_mode", "auto"))
+
+
+def set_cache_dir_mode(mode: str) -> None:
+    if mode not in ("auto", "tmpfs", "disk", "custom"):
+        raise ValueError(f"cache_dir_mode 必须是 auto/tmpfs/disk/custom，收到 {mode!r}")
+    _update(cache_dir_mode=mode)
+
+
+def get_cache_dir_custom() -> str:
+    return str(_settings().get("cache_dir_custom", "") or "")
+
+
+def set_cache_dir_custom(path: str) -> None:
+    _update(cache_dir_custom=str(path or ""))

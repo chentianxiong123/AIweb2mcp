@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from core.config import cache_dir
+from core.config import cache_dir, get_disk_cache_size_mb
 
 # 窗口与视口的唯一定义：与本机屏幕（1280x720, avail 676）对齐，
 # 避开历史实测的 inner>outer 错位（1422x800 vs 1256x533）。
@@ -30,11 +30,6 @@ BROWSER_ARGS = [
     "--no-default-browser-check",
     f"--window-size={WINDOW_SIZE}",
     "--start-maximized",
-    # 限制 HTTP 资源缓存上限（默认无上限 → profile 一路涨到几百 M）。
-    # 单位是 **KB**（Chromium 约定）：64MB 对聊天类站点足够，
-    # 只影响磁盘缓存、不影响登录态；网站读不到启动参数（仅 chrome://version 可见），
-    # 对反检测零影响。
-    "--disk-cache-size=65536",
 ]
 
 
@@ -50,14 +45,20 @@ def persistent_context_kwargs(
     调用方只许传场景差异（目录/channel/headless/确有必要的额外参数），
     窗口尺寸、viewport、基础 args 全部由本工厂统一给出。
     """
-    # 独立缓存目录：HTTP Cache + Code Cache 物理移出登录态 profile（--disk-cache-dir）。
+    # 独立缓存目录 + 上限：HTTP Cache + Code Cache 物理移出登录态 profile（--disk-cache-dir）。
     # 官方参数，纯配置；缓存写到这里（默认 tmpfs，重启自清；fallback 磁盘 gitignored）。
     # 这不是删缓存——是让缓存**根本写不到 profile**（实测：Default/Cache、Code Cache 均归 0）。
+    # 大小/位置**后台可配，非黑盒**：disk_cache_size_mb / cache_dir_mode / cache_dir_custom。
     # CDP 模式不走这里（连的是用户真浏览器，不动其 profile）。
+    cache_args: list[str] = []
+    size_mb = get_disk_cache_size_mb()
+    if size_mb > 0:
+        cache_args.append(f"--disk-cache-size={size_mb * 1024}")  # Chromium 单位 KB
+    cache_args.append(f"--disk-cache-dir={cache_dir()}")
     return {
         "user_data_dir": user_data_dir,
         "channel": channel,
         "headless": headless,
         "viewport": dict(VIEWPORT),
-        "args": [*BROWSER_ARGS, f"--disk-cache-dir={cache_dir()}", *extra_args],
+        "args": [*BROWSER_ARGS, *cache_args, *extra_args],
     }

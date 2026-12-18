@@ -57,6 +57,15 @@ class Settings(BaseModel):
     notify_failure: bool = True
     max_log: int = Field(default=10000, ge=100)
     idle_token_ttl: float = Field(default=1.0, ge=0.0)
+    # 浏览器缓存（2026-12-17：不黑盒，后台可配）
+    # --disk-cache-size：HTTP/Code Cache 磁盘缓存上限（MB；0=不限制）。
+    # 默认 64MB——聊天类站点足够；缓存独立目录（cache_dir_mode）后上限防其无限长。
+    disk_cache_size_mb: int = Field(default=64, ge=0, le=10240)
+    # --disk-cache-dir 位置策略：auto=tmpfs优先/磁盘回退；tmpfs=/dev/shm；
+    # disk=data/profiles/cache；custom=用 cache_dir_custom 路径。
+    cache_dir_mode: Literal["auto", "tmpfs", "disk", "custom"] = "auto"
+    # cache_dir_mode=custom 时的缓存目录（绝对路径）
+    cache_dir_custom: str = ""
     # 鉴权
     password: str = ""
     mcp_auth: McpAuth = "off"

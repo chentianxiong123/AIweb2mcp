@@ -25,6 +25,11 @@ export interface Settings {
   typing_max_len?: number
   typing_delay_min_ms?: number
   typing_delay_max_ms?: number
+  // 浏览器缓存（2026-12-17：不黑盒，后台可配）
+  disk_cache_size_mb?: number
+  cache_dir_mode?: 'auto' | 'tmpfs' | 'disk' | 'custom'
+  cache_dir_custom?: string
+  cache_dir_effective?: string
 }
 
 export interface BrowserInfo {
