@@ -16,13 +16,17 @@
 
 | 版本 | 时间 | 形态 | 状态 |
 |---|---|---|---|
-| **v1** | 2026-06-16 ~ 06-28 | DeepSeek/Qwen 网页端 → OpenAI API 代理（分层架构 + React Agent 中间层） | 🪦 过时/归档 |
-| **v2** | 2026-08-23 | 同一项目改造为 **MCP Server**（Streamable HTTP + fastmcp） | 🪦 过时/归档 |
-| **v3** | 2026-11-08 起 | **Web 搜索 MCP + 外援老师 MCP** | 🟢 主线 |
+| **v1** | 2026-06-16 ~ 06-28 | DeepSeek/Qwen 网页端 → OpenAI API 代理（分层架构 + React Agent 中间层） | 🪦 归档：`python-legacy` / `phase/01-openai-proxy` |
+| **v2** | 2026-08-23 | 同一项目改造为 **MCP Server**（Streamable HTTP + fastmcp） | 🪦 归档：`python-mcp-2026-08` / `phase/02-mcp-deepseek` |
+| **v3** | 2026-11-08 ~ 12-03 | 外援老师 MCP + 管理控制台 | 🪦 归档：`phase/03-tutor-console` |
+| **v4** | 2026-12-04 | 常驻浏览器 Hub + 异步核心 + 单端口 MCP | 🪦 归档：`phase/04-browser-hub` |
+| **v5** | 2026-12-04 ~ 12-17 | 10 平台适配 + 归档 | 🪦 归档：`phase/05-ten-platforms` |
+| **v6** | 2026-12-18 | 最终冻结（配置/前端/运维收口） | 🪦 归档：`phase/06-final` |
 
-- v1 的完整代码：`archive/legacy-2026-08-mcp`（分支）＝ v2 减去 8 月 MCP 改动
-- v2 的完整代码：`archive/legacy-2026-08-mcp`、tag `legacy/0.4.0-mcp`
-- 历史：`git log --all`（63 commits，2 位贡献者）
+- v1 完整代码：分支 `python-legacy`（= v2 减去 8 月 MCP 改动）
+- v2 完整代码：分支 `python-mcp-2026-08`
+- 旧版过渡 tag `v3-react-refactor`…`v11-sensetime-dom-archive` 保留；新时间节点统一用 `phase/NN-*` tag
+- 历史：`git log --all`（2 位贡献者）
 
 ---
 
@@ -182,8 +186,10 @@ proxy/
 
 ## 7. 恢复与参考
 
-- **查看 v1 完整代码**：`git checkout archive/legacy-2026-08-mcp`
-- **只看某个文件**：`git show archive/legacy-2026-08-mcp:proxy/pipeline/chat.py`
+- **查看 v1 完整代码**：`git checkout python-legacy`
+- **查看 v2 完整代码**：`git checkout python-mcp-2026-08`
+- **按阶段看**：`git tag -l 'phase/*'`；例如 `git show phase/02-mcp-deepseek:proxy/mcp_server.py`
+- **只看某个文件**：`git show python-legacy:proxy/pipeline/chat.py`
 - **全部提交历史**：`git log --all --oneline`
 - **当前主线**：见 `README.md`（Web 搜索 MCP + 外援老师 MCP）
 
