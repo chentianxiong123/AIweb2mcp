@@ -49,7 +49,7 @@ profile 只剩登录态 + 站点数据（实测 3M 级），不再膨胀。
   覆盖 browser/hub/archive/login 全部 persistent 路径；**CDP 模式不经过**
   （连用户真浏览器，不动其 profile）。
 - **不违反"单一 profile"决策**：profile 目录仍是唯一登录态真相源；
-  缓存由 Chrome **官方参数**重定向，无种子/工作副本/symlink。
+  缓存由 Chrome **官方参数**重定向。
 
 ## 安全边界
 

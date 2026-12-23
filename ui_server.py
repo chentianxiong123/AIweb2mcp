@@ -41,7 +41,7 @@ _mcp_app = mcp_server.streamable_http_app(streamable_http_path="/", stateless_ht
 async def _lifespan(app: FastAPI):
     # MCP session manager 的 task group 靠 lifespan 初始化（mount 子 app 不会自动跑）
     async with _mcp_app.router.lifespan_context(_mcp_app):
-        # profile：Chrome 直接跑在唯一目录，登录态也在里头（无种子/副本/软链）
+        # profile：Chrome 直接跑在唯一目录，登录态也在里头
         from core.config import profile_dir
 
         print(f"[profile] 使用 profile: {profile_dir()}（Chrome 直接读写）", flush=True)

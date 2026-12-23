@@ -375,14 +375,13 @@ def main() -> int:
         "login": {"deepseek": True, "deepseek-slow": True},
     }), encoding="utf-8")
 
-    # 种子 profile：新架构要求种子存在（登录态三件套由它保管）。
-    # mock 不需要登录态，建一个合法空 profile 即可（起一次浏览器生成结构）。
+    # profile 目录：登录态就放这里。mock 不需要登录态，建一个合法空目录即可（起一次浏览器生成结构）。
     from playwright.sync_api import sync_playwright
-    seed = tmp / "data" / "profiles" / "chrome"
-    seed.mkdir(parents=True, exist_ok=True)
+    profile = tmp / "data" / "profiles" / "chrome"
+    profile.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         c = pw.chromium.launch_persistent_context(
-            user_data_dir=str(seed), channel="chrome", headless=True)
+            user_data_dir=str(profile), channel="chrome", headless=True)
         c.close()
 
     env = dict(os.environ,

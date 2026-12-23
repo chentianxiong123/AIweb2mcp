@@ -13,8 +13,7 @@
     IS_WINDOWS / IS_MACOS / IS_LINUX / PLATFORM
     ProfileLock(path, timeout)   <- 跨平台锁
 
-> 注：旧版的「种子+工作副本+软链 / direct」profile 策略已彻底废弃，
-> 现在三平台统一：单一 profile 目录，Chrome 直接读写登录态，无副本无软链。
+> profile 三平台统一：单一目录，Chrome 直接读写登录态。
 """
 
 from __future__ import annotations

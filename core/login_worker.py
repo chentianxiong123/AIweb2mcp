@@ -91,7 +91,7 @@ def main() -> int:
         lock.release()
         marker.clear()
 
-    # 登录态已直接写进唯一 profile（无种子/副本/软链），关窗口即完成。
+    # 登录态已直接写进唯一 profile，关窗口即完成。
     print("登录窗口已关闭，登录态已保存在 profile。", file=sys.stderr)
     return 0
 

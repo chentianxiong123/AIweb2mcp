@@ -730,10 +730,7 @@ def set_ip_whitelist(v: str) -> None:
 
 
 def profile_dir() -> Path:
-    """唯一 profile 目录（Chrome 直接跑这里，登录态也存这里；切换浏览器互不影响）。
-
-    没有种子/工作副本/软链——那套已彻底废弃删除。
-    """
+    """唯一 profile 目录（Chrome 直接跑这里，登录态也存这里；切换浏览器互不影响）。"""
     name = get_browser()
     return PROFILES_DIR / ("chromium" if name == "chromium" else name)
 

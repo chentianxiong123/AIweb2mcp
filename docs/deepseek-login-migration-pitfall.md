@@ -189,7 +189,7 @@ await page.wait_for_timeout(6000)
 ## 8. 未解之谜 / 下一步
 
 - `settingsJwt` 的 JWE（`alg=dir, enc=A256GCM`）过期策略未知：`userToken` 本身无
-  `exp`（是加密 blob），过期由服务端在解密后判定。种子能用多久未测；
+  `exp`（是加密 blob），过期由服务端在解密后判定。这份凭据能用多久未测；
   若失效，重走 §4 抽一次即可（几分钟）。
 - 若以后要自动化“登录态续期”，优先考虑项目现成的扫码登录流程
   （`core/cookies.py` 的 vault/import 通道），而不是再挖 LevelDB——
