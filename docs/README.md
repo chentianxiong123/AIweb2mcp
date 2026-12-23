@@ -44,7 +44,7 @@
 - [captcha-event.md](captcha-event.md) — 验证码事件处理
 - [answer-citations.md](answer-citations.md) — 答案来源字段口径
 - [browser-stealth.md](browser-stealth.md) · [fingerprint-browsers.md](fingerprint-browsers.md) — 指纹与反检测
-- [profile-bloat.md](profile-bloat.md) — **profile 膨胀控制**（缓存限流/启动兜底/清理工具；新版机制）
+- [profile-bloat.md](profile-bloat.md) — **profile 膨胀控制**（缓存物理隔离：`--disk-cache-dir` 指向独立目录；**不删缓存**）
 - [project-structure.md](project-structure.md) — 目录结构与职责
 - [platform-support.md](platform-support.md) — 平台支持现状速查
 
