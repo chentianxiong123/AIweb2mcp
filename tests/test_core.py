@@ -45,9 +45,9 @@ def test_enabled_map_and_login(tmp_path, monkeypatch):
 
 def test_load_providers():
     ps = load_providers()
-    assert len(ps) == 10
+    assert len(ps) == 11
     assert set(ps) == {"doubao", "deepseek", "kimi", "qwen", "qwen_intl", "zhipu", "yuanbao",
-                       "metaso", "sensetime", "wenxin"}
+                       "metaso", "sensetime", "wenxin", "mimo"}
     for key, p in ps.items():
         assert p.url.startswith("http"), f"{key} url"
         assert p.name, f"{key} name"

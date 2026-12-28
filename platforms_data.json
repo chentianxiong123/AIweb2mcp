@@ -662,5 +662,31 @@
    "item_selector": "div.wms-list__name-text"
   },
   "verification_note": "2026-12-16：chat.qwen.ai 国际版（账号 chentianxiong123 Free）。URL 型 /c/<uuid>；发送键 button[aria-label=发送]（生成期消失+停止键 button[aria-label=停止] 出现，完成恢复）；回答卡 div.response-message-content（每轮一卡）；用户气泡 div.chat-user-message-container-wrapper；输入 textarea.message-input-textarea；模型档 div.wms-trigger 点击→div.wms-list__name-text。"
+ },
+ "mimo": {
+  "name": "小米 MiMo",
+  "url": "https://mimo.mi.com/studio/#/c",
+  "input_selector": "textarea",
+  "pick_largest_input": false,
+  "open_new_chat": true,
+  "new_chat": {
+   "text": "新对话"
+  },
+  "send_selector": "[aria-label=\"发送消息\"]",
+  "message_list_selector": "[data-turn-id]",
+  "exclude_selectors": [],
+  "generating_selector": "[aria-label=\"停止生成\"]",
+  "anchor_normalize": true,
+  "answer_max_len": 0,
+  "fallback_stable_rounds": 0,
+  "ready_selector": "textarea",
+  "conversation_id_pattern": "/chat/([0-9a-f]+)",
+  "conversation_url_fmt": "{base}/studio/#/chat/{id}",
+  "logged_in_selector": "",
+  "logged_out_selector": "text=立即登录",
+  "answer_selector": "[class*=\"markdown-blocks\"]",
+  "last_message_only": false,
+  "user_message_selector": "[class*=\"bg-mimo-bg-message\"]",
+  "verification_note": "2026-12-28 发问级实测（webpilot）：URL https://mimo.mi.com/studio/#/c（chat 分类）；输入 textarea（placeholder「有问题，尽管问，Shift + Enter 换行」）；发送按钮 [aria-label=发送消息]；生成中 [aria-label=停止生成]；用户气泡 [class*=bg-mimo-bg-message]；回答 [class*=markdown-blocks]（每条回答一个）；每轮容器 [data-turn-id]；会话 URL #/chat/<id>；模型 MiMo-V2.6-Flash。"
  }
 }
