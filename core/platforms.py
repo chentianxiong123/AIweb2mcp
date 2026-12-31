@@ -75,12 +75,13 @@ def registered_platforms() -> list[str]:
 
 
 def _bootstrap() -> None:
-    """内置注册：全部 9 家生产平台（7 家统一通用驱动 + 秘塔默认 + 商汤专属驱动）。
+    """内置注册：全部 11 家已注册平台（10 家统一通用驱动 + 商汤专属驱动）。
 
-    7 家主流（doubao/deepseek/kimi/qwen/wenxin/yuanbao/zhipu）发问级实测全部通过，
-    统一用 AsyncWebDriver 通用驱动——显式注册，不靠 default 回退（default 一改就崩）。
-    归档适配器：metaso/sensetime 惰性绑定（_register_archive_adapters）；7 家
-    adapter_factory=None（待探测，B9 未强制，见 docs/archive-design.md）。
+    除商汤（SenseTimeDriver）外，10 家（doubao/deepseek/kimi/qwen/qwen_intl/
+    wenxin/yuanbao/zhipu/metaso/mimo）统一用 AsyncWebDriver 通用驱动——显式注册，
+    不靠 default 回退（default 一改就崩）。
+    归档适配器：10 家惰性绑定（_register_archive_adapters）；仅 mimo 未适配
+    （adapter_factory=None，见 docs/archive-design.md）。
     """
     from core.async_driver import AsyncWebDriver, SenseTimeDriver
 

@@ -14,7 +14,7 @@
 | 登录子进程 | `core/login.py` | `start_new_session=True` | 同 Linux | 不传该参数（Windows Popen 不支持） | ✅ Linux 实测；Windows 分支逻辑审查 |
 | 新对话快捷键 | `core/driver.py` / `async_driver.py` | `Control+j` | 自动转 `Meta+j`（Cmd） | `Control+j` | ✅ Linux 实测（mock e2e）；macOS 转换逻辑审查 |
 | CDP 锁路径 | `core/browser.py` | `tempfile.gettempdir()` | 同 Linux | 同 Linux | ✅ Linux 实测（不再硬编码 `/tmp`） |
-| API 层 | `ui_server.py`（35 paths / 38 路由） | 无平台依赖 | 同 | 同 | ✅ 代码扫描确认零 `sys.platform` / `fcntl` / 硬编码路径 |
+| API 层 | `api/*.py`（8 个 router / 47 个路由；`ui_server.py` 负责挂载与中间件） | 无平台依赖 | 同 | 同 | ✅ 代码扫描确认零 `sys.platform` / `fcntl` / 硬编码路径 |
 
 ## 未适配 / 已知限制（诚实列出）
 

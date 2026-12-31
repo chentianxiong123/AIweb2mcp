@@ -8,7 +8,7 @@
 用户/下游 agent
      │ MCP (http://127.0.0.1:8789/mcp)
      ▼
-core/mcp.py          工具定义：握手 / webchat / detailed / list
+core/mcp.py          工具定义：握手 / webchat / list
      │
      ▼
 core/async_ask.py    主编排：锁 → 限速 → 导航 → 提问 → 等待 → 抓账 → 记账
@@ -32,14 +32,14 @@ Playwright → 系统 Chrome（真 profile，data/profiles/chrome）
 ### 入口层
 - **`server.py`** — MCP 入口（stdio / HTTP）。HTTP 实际也挂在 ui_server 的 `/mcp`。
 - **`ui_server.py`** — FastAPI：REST 管理 API（平台/会话/日志/设置）+ 挂载 MCP sub-app + SPA fallback。
-- **`core/mcp.py`** — 4 个 MCP 工具；instructions 里明确「token 必须复用、不要每次握手」。
+- **`core/mcp.py`** — 3 个 MCP 工具（`aiweb2mcp_handshake` / `webchat` / `list_web_llms`）；instructions 里明确「token 必须复用、不要每次握手」。
 
 ### 编排层
 - **`async_ask.py`** — MCP 主路径。`ask_llm_async()`：握手 token → 查会话池 →
   per-platform 锁（`hub.lock`）→ 限速 → `goto_session`/`resume`/`new_chat` →
   登录检查 → set_model → send → `wait_answer` → 抓思考/来源 → record_call → 回写会话。
   失败：冷却 + 通知 + page 标记不健康 + 记错误证据 → 抛错。
-- **`ask.py`** — 同步路径（`/api/ask`、后台任务）。同逻辑、同步 API，浏览器常驻不关。
+- **`ask.py`** — 平台启停开关 + 登录态/模型列表（供管理台展示与调度过滤）。
 - **`config.py`** — Provider dataclass + 全局设置（settings.json：浏览器/模式/间隔/超时/无头）。
   平台模式的增删和重命名也在这里（只改 list/default/meta，selector 是驱动配置不开放）。
 
@@ -51,8 +51,8 @@ Playwright → 系统 Chrome（真 profile，data/profiles/chrome）
     验证码同链路检测（headless 抛错 / 有头通知一次 + 等人工）
   - 数据抓取：`_messages_text` / `_answer_text` / `get_thinking` / `get_sources`
     —— 没配 selector 返回空（平台没这能力），**配了抓不到抛 SelectorError**
-- **`drivers.py`** — 注册表；未注册返回默认 AsyncWebDriver。目前 7 家共用同一实现，
-  差异全在配置（这是有意的：新增平台不用改主流程）。
+- **`drivers.py`** — 历史兼容转发层，真实注册表在 `core/platforms.py`。已注册 11 家：
+  10 家共用 `AsyncWebDriver`（差异全在配置，新增平台不用改主流程），商汤用 `SenseTimeDriver`。
 
 ### 浏览器层
 - **`hub.py`** — BrowserHub 单例：一个 Chrome、每平台一个 page、窗口一次性移到屏幕外
@@ -71,11 +71,11 @@ Playwright → 系统 Chrome（真 profile，data/profiles/chrome）
 - **`sysapi.py`** — 桌面通知（验证码/失败）。
 
 ### 前端（web/）
-React + Vite + Tailwind + shadcn/ui。App 四个 tab：总览（平台卡）、会话池（只读 + 单会话删除）、
-任务日志（倒序/过滤/分页）、设置。详情弹窗编辑平台模式；登录态弹窗细颗粒度管理。
+React + Vite + Tailwind + shadcn/ui。App 五个 tab：总览（平台卡）、会话池、任务日志
+（倒序/过滤/分页）、归档、设置。详情弹窗编辑平台模式；登录态弹窗细颗粒度管理。
 
 ### 测试（tests/）
-- `test_*.py` — 46 个单元测试（pytest 默认跑）
+- `test_*.py` — 约 192 个单元测试（pytest 默认跑）
 - `mock_llm_site.py` — 本地 mock 站（8899）：仿 DeepSeek 界面 + 思考区 + 来源抽屉 +
   多轮消息累积（多 markdown-body 节点）+ 验证码变体 + 延迟变体
 - `mock_mcp_e2e.py` — 全链路 14 步（握手→多轮→续接→记账→不串账）
@@ -118,8 +118,8 @@ mcp.webchat(prompt, token)
 | 验证码事件 | docs/captcha-event.md |
 | 并发与锁 | docs/concurrency.md |
 | 指纹/反检测调研 | docs/browser-stealth.md |
-| 健壮性调研 | docs/robustness-research.md |
-| 秘塔 DOM 实测 | docs/metaso-probe.md |
+| 健壮性调研 | docs/reference/robustness-research.md |
+| 秘塔 DOM 实测 | docs/old/metaso-probe.md |
 | 调度策略 | docs/scheduling.md |
 | 驱动抽象 | docs/driver-abstraction.md |
-| 其他调研/实验 | docs/ref-cliproxyapi-routing.md / search-360-bing.md / fingerprint-browsers.md |
+| 其他调研/实验 | docs/reference/ref-cliproxyapi-routing.md / docs/reference/search-360-bing.md / docs/fingerprint-browsers.md |

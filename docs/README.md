@@ -46,7 +46,7 @@
 - [browser-stealth.md](browser-stealth.md) · [fingerprint-browsers.md](fingerprint-browsers.md) — 指纹与反检测
 - [profile-bloat.md](profile-bloat.md) — **profile 膨胀控制**（缓存物理隔离：`--disk-cache-dir` 指向独立目录；**不删缓存**）
 - [project-structure.md](project-structure.md) — 目录结构与职责
-- [platform-support.md](platform-support.md) — 平台支持现状速查
+- [platform-support.md](platform-support.md) — 多端适配清单（Windows/macOS/Linux，代码适配未实机测）
 
 ### 专项记录（坑）
 - [deepseek-login-migration-pitfall.md](deepseek-login-migration-pitfall.md) — DeepSeek 登录态在 localStorage 的迁移坑
